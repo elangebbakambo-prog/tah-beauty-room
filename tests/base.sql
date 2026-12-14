@@ -1,0 +1,154 @@
+-- Vérifications de la base : chacun ne peut faire que ce qu'il a le droit de faire.
+-- Lancé par les tests automatiques sur une base vide (schema.sql + exemple.sql).
+\set ON_ERROR_STOP 1
+set client_min_messages = warning;
+
+-- Une pro (inscrite) et un compte quelconque (pas inscrit)
+insert into pros values ('11111111-1111-1111-1111-111111111111');
+update reglages set adresse = '12 rue Secrète', infos_acces = 'Code 1234', delai_min_heures = 0 where id = 1;
+
+-- Le prochain mardi (jour ouvert dans exemple.sql), à 9h30 heure de Paris
+create temp table t (mardi date, p bigint, p2 bigint);
+insert into t select (now() at time zone 'Europe/Paris')::date + (((2 - extract(isodow from now() at time zone 'Europe/Paris')::int + 7) % 7) + 7),
+                     (select id from prestations where nom = 'Rehaussement de cils'),
+                     (select id from prestations where nom = 'Pose cil à cil');
+grant select on t to anon, authenticated;
+
+-- ---------- Sans compte (page de réservation) ----------
+set role anon;
+
+do $$ begin
+  perform * from rdv;
+  raise exception 'ÉCHEC : sans compte, on ne doit pas lire les rendez-vous';
+exception when insufficient_privilege then null; end $$;
+
+do $$ begin
+  perform * from clientes;
+  raise exception 'ÉCHEC : sans compte, on ne doit pas lire les clientes';
+exception when insufficient_privilege then null; end $$;
+
+do $$ begin
+  update reglages set adresse = 'x';
+  raise exception 'ÉCHEC : sans compte, on ne doit pas modifier les réglages';
+exception when insufficient_privilege then null; end $$;
+
+do $$ begin
+  if catalogue()::text like '%Secrète%' or catalogue()::text like '%1234%' then
+    raise exception 'ÉCHEC : l''adresse ne doit pas apparaître sur la page publique';
+  end if;
+  if json_array_length(catalogue()->'prestations') <> 5 then raise exception 'ÉCHEC : 5 prestations attendues'; end if;
+end $$;
+
+do $$
+declare m date := (select mardi from t); n int;
+begin
+  select count(*) into n from creneaux((select p from t), m, m);
+  -- Mardi 9h30-19h30, 1 h de prestation, un créneau toutes les 30 min : 9h30 … 18h30 = 19 créneaux
+  if n <> 19 then raise exception 'ÉCHEC : 19 créneaux attendus le mardi, trouvé %', n; end if;
+  select count(*) into n from creneaux((select p from t), m - 2, m - 2);   -- dimanche : fermé
+  if n <> 0 then raise exception 'ÉCHEC : le dimanche doit être fermé'; end if;
+end $$;
+
+-- Réserver 9h30
+do $$
+declare m date := (select mardi from t); j json;
+begin
+  j := reserver((select p from t), (m + time '09:30') at time zone 'Europe/Paris', 'Camille', 'Durand', '06 12 34 56 78', 'camille@exemple.fr');
+  if (j->>'acompte')::numeric <> 10 then raise exception 'ÉCHEC : acompte de 10 € attendu, reçu %', j->>'acompte'; end if;
+  if j::text like '%Secrète%' then raise exception 'ÉCHEC : la réservation ne doit pas donner l''adresse'; end if;
+end $$;
+
+-- Le même créneau ne peut pas être pris deux fois
+do $$
+declare m date := (select mardi from t);
+begin
+  perform reserver((select p from t), (m + time '09:30') at time zone 'Europe/Paris', 'Léa', 'Martin', '0700000000', 'lea@exemple.fr');
+  raise exception 'ÉCHEC : un créneau déjà pris a été réservé';
+exception when raise_exception then
+  if sqlerrm like 'ÉCHEC%' then raise; end if;
+end $$;
+
+-- Après la réservation (9h30-10h30 + 15 min de pause), 10h et 10h30 ne sont plus libres, 11h l'est
+do $$
+declare m date := (select mardi from t);
+begin
+  if exists (select 1 from creneaux((select p from t), m, m) where creneau in ((m + time '10:00') at time zone 'Europe/Paris', (m + time '10:30') at time zone 'Europe/Paris')) then
+    raise exception 'ÉCHEC : un créneau qui chevauche un RDV est proposé';
+  end if;
+  if not exists (select 1 from creneaux((select p from t), m, m) where creneau = (m + time '11:00') at time zone 'Europe/Paris') then
+    raise exception 'ÉCHEC : 11h devrait être libre';
+  end if;
+end $$;
+
+-- Un créneau en dehors des horaires est refusé
+do $$
+declare m date := (select mardi from t);
+begin
+  perform reserver((select p from t), (m + time '22:00') at time zone 'Europe/Paris', 'Léa', 'Martin', '0700000000', 'lea@exemple.fr');
+  raise exception 'ÉCHEC : un RDV hors horaires a été accepté';
+exception when raise_exception then
+  if sqlerrm like 'ÉCHEC%' then raise; end if;
+end $$;
+
+-- Des coordonnées incomplètes sont refusées
+do $$
+declare m date := (select mardi from t);
+begin
+  perform reserver((select p from t), (m + time '14:00') at time zone 'Europe/Paris', '', 'Martin', '12', 'pas-un-mail');
+  raise exception 'ÉCHEC : des coordonnées invalides ont été acceptées';
+exception when raise_exception then
+  if sqlerrm like 'ÉCHEC%' then raise; end if;
+end $$;
+
+reset role;
+
+-- ---------- Un compte qui n'est PAS la pro ----------
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+
+do $$ begin
+  if exists (select 1 from rdv) or exists (select 1 from clientes) then
+    raise exception 'ÉCHEC : un compte inconnu voit des rendez-vous ou des clientes';
+  end if;
+  if exists (select 1 from reglages) then raise exception 'ÉCHEC : un compte inconnu voit les réglages (adresse)'; end if;
+end $$;
+
+do $$ begin
+  insert into clientes (prenom) values ('Pirate');
+  raise exception 'ÉCHEC : un compte inconnu peut ajouter une cliente';
+exception when insufficient_privilege then null; end $$;
+
+do $$ begin
+  insert into pros values ('22222222-2222-2222-2222-222222222222');
+  raise exception 'ÉCHEC : un compte peut se déclarer pro tout seul';
+exception when insufficient_privilege then null; end $$;
+
+-- ---------- La pro ----------
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+
+do $$
+declare c record;
+begin
+  select * into c from clientes where prenom = 'Camille';
+  if c is null or c.tel <> '0612345678' then raise exception 'ÉCHEC : la pro doit voir la cliente, téléphone nettoyé'; end if;
+  if (select count(*) from rdv where cliente_id = c.id and source = 'en_ligne' and acompte = 10) <> 1 then
+    raise exception 'ÉCHEC : la pro doit voir le RDV réservé en ligne';
+  end if;
+  if (select adresse from reglages) <> '12 rue Secrète' then raise exception 'ÉCHEC : la pro doit voir ses réglages'; end if;
+  update rdv set acompte_recu = true, acompte_recu_le = current_date where cliente_id = c.id;
+  insert into fermetures (debut, fin, motif)
+    select (mardi + time '00:00') at time zone 'Europe/Paris', (mardi + 1 + time '00:00') at time zone 'Europe/Paris', 'Test' from t;
+end $$;
+
+reset role;
+
+-- Un jour de fermeture n'a plus aucun créneau
+set role anon;
+do $$
+declare m date := (select mardi from t);
+begin
+  if exists (select 1 from creneaux((select p2 from t), m, m)) then raise exception 'ÉCHEC : un jour fermé propose des créneaux'; end if;
+end $$;
+reset role;
+
+\echo 'Base : toutes les vérifications sont passées ✅'
