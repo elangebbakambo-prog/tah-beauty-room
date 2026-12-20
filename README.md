@@ -3,12 +3,14 @@
 Appli web de réservation et de suivi des encaissements pour TAH Beauty Room (extensions et rehaussement de cils, Mérignac – Bordeaux).
 HTML, CSS et JavaScript sans framework, avec Supabase (base de données + connexion) et GitHub Pages (hébergement). **Coût : 0 €.**
 
-- **`index.html` : la page des clientes** (lien à mettre dans la bio Instagram). Elles choisissent une prestation, un créneau libre, laissent leurs coordonnées et voient l'acompte à verser et comment le payer. L'adresse n'est **jamais** affichée : la pro l'envoie elle-même dans le message de confirmation.
+- **`index.html` : la page des clientes** (lien à mettre dans la bio Instagram). Elles choisissent une prestation, un créneau libre, laissent leurs coordonnées, confirment avec un **code reçu par e-mail**, et envoient une **demande**. La pro l'accepte ou la refuse ; la cliente reçoit alors un e-mail (avec l'adresse si c'est accepté). L'adresse n'est **jamais** affichée sur la page.
 - **`pro.html` : l'espace pro** (e-mail + mot de passe), installable sur l'écran d'accueil du téléphone :
+  - **Accueil** : « Bonjour … », demandes à valider, RDV du jour, chiffre d'affaires de la semaine, clientes à venir avec leur niveau de fidélité.
   - **Agenda** jour / semaine. Fiche de chaque RDV : acompte reçu, reste payé (date et moyen), statut payé / en attente / à venir, bouton « Prestation faite », note (courbure, longueur, colle…), messages SMS / WhatsApp tout prêts (confirmation avec l'adresse, rappel la veille), modifier, annuler.
-  - **Encaissements** par mois : encaissé (à la date de réception), en attente, à venir, et le total depuis janvier.
-  - **Clientes** : recherche, fiche avec historique, paiements et notes, suppression (RGPD).
-  - **Réglages** (sans développeur) : prestations, prix, durées, acompte oui/non et montant **par prestation**, horaires, fermetures et congés, texte de paiement de l'acompte, règle d'annulation, adresse privée, lien de réservation.
+  - **Schéma de la pose (mapping de l'œil)** sur chaque RDV : 5 zones par défaut (on en ajoute ou retire), longueur en mm et courbure par zone, diamètre. Le schéma de la pose précédente est proposé automatiquement.
+  - **Chiffres** par semaine, mois ou année : chiffre d'affaires et nombre de poses honorées, encaissé (à la date de réception), en attente, à venir.
+  - **Clientes** : recherche, fiche complète (photo, Instagram, anniversaire, boisson, ce qu'elle aime, allergies avec son accord, parrainage, niveau de fidélité, dernière pose avec son schéma, historique), suppression (RGPD).
+  - **Réglages** (sans développeur) : son prénom, l'e-mail où recevoir les demandes, niveaux de fidélité (nombre de poses → niveau + avantage), prestations, prix, durées, acompte oui/non et montant **par prestation**, horaires, fermetures et congés, texte de paiement de l'acompte, règle d'annulation, adresse privée, lien de réservation.
 
 Tant que `config.js` est vide, l'appli tourne en **mode démo** : données inventées, gardées sur le téléphone. Pratique pour la montrer avant de brancher Supabase. En démo, n'importe quel e-mail et mot de passe ouvre l'espace pro.
 
@@ -29,6 +31,21 @@ Tant que `config.js` est vide, l'appli tourne en **mode démo** : données inven
    ```
 7. **Project Settings → API Keys** : copie l'**URL du projet** et la clé **publishable** (`sb_publishable_…`) dans `config.js`. Jamais la clé `secret`.
 
+### 1 bis. Les e-mails (code de confirmation, demandes, confirmations)
+
+Tant que cette étape n'est pas faite, l'appli marche quand même : les clientes envoient leur demande sans code, et la pro les prévient par SMS.
+
+1. Supabase → **Database → Extensions** : active **pg_net**.
+2. Crée un compte gratuit sur [brevo.com](https://www.brevo.com) (300 e-mails par jour) avec l'e-mail du salon. Dans **Senders, domains & dedicated IPs**, ajoute et vérifie cette adresse comme expéditeur.
+3. Brevo → **SMTP & API → API keys** → crée une clé (`xkeysib-…`).
+4. Supabase → **SQL Editor** (la clé reste dans la base, jamais dans le code ni sur GitHub) :
+   ```sql
+   insert into envoi_cfg (id, brevo_cle, expediteur_email, expediteur_nom)
+   values (1, 'xkeysib-…', 'email-du-salon@gmail.com', 'TAH Beauty Room')
+   on conflict (id) do update set brevo_cle = excluded.brevo_cle, expediteur_email = excluded.expediteur_email, expediteur_nom = excluded.expediteur_nom;
+   ```
+5. Dans l'appli → **Réglages → Mon profil** : son prénom et l'e-mail où elle veut recevoir les nouvelles demandes.
+
 ### 2. GitHub Pages (la mise en ligne)
 
 Dépôt → **Settings → Pages** → Source : **Deploy from a branch**, branche `main`, dossier `/ (root)` → Save.
@@ -41,7 +58,8 @@ Dans **Réglages** : ses vraies prestations, horaires, texte de paiement de l'ac
 
 ## Comment ça marche
 
-- **Une réservation en ligne** crée la cliente (ou la retrouve par téléphone + prénom) et un RDV « à venir ». Le créneau est bloqué tout de suite. Si l'acompte n'arrive pas, la pro annule le RDV et le créneau se libère.
+- **Une réservation en ligne** crée la cliente (ou la retrouve par téléphone + prénom) et une **demande**. Le créneau est bloqué tout de suite. La pro l'accepte (→ « à venir ») ou la refuse (→ annulé, le créneau se libère).
+- **Fidélité** : le niveau se calcule tout seul d'après le nombre de RDV marqués « Prestation faite ».
 - **Créneaux libres** : dans les horaires, hors fermetures, sans chevaucher un autre RDV (avec la pause entre deux RDV), au moins X heures avant, au plus X jours à l'avance (réglable).
 - **Statut de paiement** : *payé* = tout est reçu ; *en attente* = acompte demandé pas encore reçu, ou prestation passée pas encore réglée ; *à venir* = reste à encaisser le jour J.
 - La pro peut ajouter un RDV à la main n'importe quand (même hors horaires), avec un avertissement s'il chevauche un autre.
@@ -50,7 +68,8 @@ Dans **Réglages** : ses vraies prestations, horaires, texte de paiement de l'ac
 
 - Les tables sont fermées (RLS). Seul un compte inscrit dans la table `pros` lit et modifie les données.
 - La page publique n'utilise que 3 fonctions (`catalogue`, `creneaux`, `reserver`) : elle ne voit ni les autres clientes, ni les rendez-vous, ni l'adresse.
-- On ne garde que le nécessaire : prénom, nom, téléphone, e-mail, rendez-vous, notes. Une cliente peut demander la suppression de sa fiche (bouton dans sa fiche).
+- On ne garde que le nécessaire. Les allergies (donnée de santé) ne sont enregistrées que si la case « la cliente est d'accord » est cochée. Une cliente peut demander la suppression de sa fiche (bouton dans sa fiche).
+- Les codes de confirmation sont gardés hachés, 15 minutes valables, 5 essais au plus, effacés après un jour.
 - Aucune donnée de cliente n'est sur GitHub. Un export de la base se nomme `donnees-….sql` : le `.gitignore` le bloque.
 
 ## Les fichiers
@@ -75,5 +94,6 @@ Sur GitHub, chaque push lance aussi la vérification de la base (`tests/base.sql
 
 ## Plus tard
 
-- Rappels automatiques (SMS ou e-mail la veille).
+- Rappels automatiques par e-mail la veille.
+- Masquer ou ajouter un créneau directement depuis l'agenda, photos des prestations et avis clients sur la page vitrine, page de mentions légales.
 - Paiement de l'acompte en ligne (Stripe).

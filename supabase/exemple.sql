@@ -22,3 +22,10 @@ select * from (values
   (1, time '09:30', time '19:30'), (2, time '09:30', time '19:30'), (3, time '09:30', time '19:30'),
   (4, time '09:30', time '19:30'), (5, time '09:30', time '19:30'), (6, time '09:30', time '16:00')
 ) v where not exists (select 1 from horaires);
+
+insert into fidelite (poses_min, nom, avantage)
+select * from (values
+  (0, 'Niveau 1', ''),
+  (3, 'Niveau 2', '-5 € sur le remplissage'),
+  (8, 'Niveau 3', 'Un rehaussement offert')
+) v where not exists (select 1 from fidelite);

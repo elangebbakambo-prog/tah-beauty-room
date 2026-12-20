@@ -63,7 +63,39 @@ function paiement(r, maintenant = Date.now()) {
   }
   return { prix, acompte, encaisse, reste, etat, attente, aVenir };
 }
-const ETATS = { paye: "Payé", attente: "En attente", avenir: "À venir", annule: "Annulé" };
+const ETATS = { paye: "Payé", attente: "En attente", avenir: "À venir", annule: "Annulé", demande: "À valider" };
+
+// ---------- Fidélité : niveau d'une cliente d'après ses poses honorées ----------
+function fideliteDe(clienteId, rdv, niveaux) {
+  const poses = rdv.filter(r => r.cliente_id === clienteId && r.statut === "fait").length;
+  const tri = [...(niveaux || [])].sort((a, b) => a.poses_min - b.poses_min);
+  const atteint = tri.filter(n => poses >= n.poses_min).pop() || null;
+  const prochain = tri.find(n => n.poses_min > poses) || null;
+  return { poses, niveau: atteint, prochain };
+}
+
+// ---------- Mapping de l'œil : dessin du schéma (zones du coin interne au coin externe) ----------
+const MAPPING_DEFAUT = [8, 9, 10, 11, 12].map(l => ({ l, c: "C" }));
+function dessinOeil(zones, { petit = false } = {}) {
+  zones = zones && zones.length ? zones : MAPPING_DEFAUT;
+  const W = 320, n = zones.length, x0 = 36, x1 = W - 36, yOeil = 96;
+  const xs = zones.map((_, i) => n === 1 ? W / 2 : x0 + 14 + i * ((x1 - x0 - 28) / (n - 1)));
+  // Hauteur de la paupière à l'abscisse x (arc entre les deux coins)
+  const haut = x => yOeil - 34 * Math.sin(Math.PI * (x - x0 + 6) / (x1 - x0 + 12));
+  const cils = zones.map((z, i) => {
+    const x = xs[i], y = haut(x), lg = 14 + Math.max(0, Math.min(16, (+z.l || 0) - 6)) * 2.4;
+    const penche = (i - (n - 1) / 2) * 3;
+    const courbe = z.c === "D" ? -10 : z.c === "CC" ? -7 : -4;
+    return `<path d="M${x.toFixed(1)} ${y.toFixed(1)} q ${(penche / 2).toFixed(1)} ${(-lg / 2).toFixed(1)} ${(penche + courbe * (penche >= 0 ? -1 : 1) * 0.2).toFixed(1)} ${(-lg).toFixed(1)}" stroke="#4a2e1f" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+      <line x1="${x.toFixed(1)}" y1="${(y + 4).toFixed(1)}" x2="${x.toFixed(1)}" y2="${yOeil + 18}" stroke="#c9b394" stroke-dasharray="3 3"/>
+      <text x="${x.toFixed(1)}" y="${(y - lg - 6).toFixed(1)}" text-anchor="middle" font-size="12" fill="#6b4a36">${esc(z.l)}${petit ? "" : " mm"}</text>
+      <text x="${x.toFixed(1)}" y="${yOeil + 34}" text-anchor="middle" font-size="12" font-weight="700" fill="#7a4a2f">${esc(z.c)}</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${W} 140" role="img" aria-label="Schéma de la pose : ${zones.map(z => z.l + " mm " + z.c).join(", ")}" style="width:100%;height:auto;display:block">
+    <path d="M${x0} ${yOeil} Q ${W / 2} ${yOeil - 68} ${x1} ${yOeil} Q ${W / 2} ${yOeil + 28} ${x0} ${yOeil} Z" fill="none" stroke="#7a4a2f" stroke-width="1.6"/>
+    <circle cx="${W / 2}" cy="${yOeil - 8}" r="15" fill="none" stroke="#7a4a2f" stroke-width="1.6"/><circle cx="${W / 2}" cy="${yOeil - 8}" r="7" fill="#7a4a2f"/>
+    ${cils}</svg>`;
+}
 
 // ---------- Créneaux libres (même règle que la fonction SQL creneaux, pour le mode démo) ----------
 function calculerCreneaux(db, prestationId, du, au) {
@@ -149,8 +181,12 @@ function apiSupabase() {
     catalogue: async () => (await appel("/rest/v1/rpc/catalogue", { methode: "POST", corps: {} })).json,
     creneaux: async (prestationId, du, au) =>
       ((await appel("/rest/v1/rpc/creneaux", { methode: "POST", corps: { p_prestation: prestationId, p_du: du, p_au: au } })).json || []).map(x => new Date(x.creneau).toISOString()),
-    reserver: async (prestationId, debut, c) =>
-      (await appel("/rest/v1/rpc/reserver", { methode: "POST", corps: { p_prestation: prestationId, p_debut: debut, p_prenom: c.prenom, p_nom: c.nom, p_tel: c.tel, p_email: c.email } })).json,
+    demanderCode: async email => (await appel("/rest/v1/rpc/demander_code", { methode: "POST", corps: { p_email: email } })).json,
+    async reserver(prestationId, debut, c, code) {
+      const j = (await appel("/rest/v1/rpc/reserver", { methode: "POST", corps: { p_prestation: prestationId, p_debut: debut, p_prenom: c.prenom, p_nom: c.nom, p_tel: c.tel, p_email: c.email, p_code: code || null } })).json;
+      if (j && j.erreur) { const e = new Error(j.erreur); e.code = true; throw e; }
+      return j;
+    },
     // Espace pro
     connecte: () => !!session,
     email: () => session && session.email,
@@ -167,17 +203,19 @@ function apiSupabase() {
       garder(null);
     },
     async toutCharger() {
-      const [reglages, prestations, horaires, fermetures, clientes, rdv] = await Promise.all([
+      const [reglages, prestations, horaires, fermetures, clientes, rdv, fidelite] = await Promise.all([
         rest("reglages?select=*"), tout("prestations", "ordre,id"), tout("horaires", "jour,debut"),
-        tout("fermetures", "debut"), tout("clientes", "prenom,nom"), tout("rdv", "debut")
+        tout("fermetures", "debut"), tout("clientes", "prenom,nom"), tout("rdv", "debut"), tout("fidelite", "poses_min")
       ]);
-      return { reglages: reglages[0] || null, prestations, horaires, fermetures, clientes, rdv };
+      return { reglages: reglages[0] || null, prestations, horaires, fermetures, clientes, rdv, fidelite };
     },
     ajouter: async (table, ligne) => (await rest(table, { methode: "POST", corps: ligne, entetes: { Prefer: "return=representation" } }))[0],
     modifier: async (table, id, modif) => (await rest(`${table}?id=eq.${encodeURIComponent(id)}`, { methode: "PATCH", corps: modif, entetes: { Prefer: "return=representation" } }))[0],
     supprimer: async (table, id) => { await rest(`${table}?id=eq.${encodeURIComponent(id)}`, { methode: "DELETE" }); }
   };
 }
+
+const CLIENTE_VIDE = { prenom: "", nom: "", tel: "", email: "", notes: "", anniversaire: null, instagram: "", boisson: "", aime: "", allergies: "", allergies_accord: false, photo: "", parrain_id: null };
 
 // Mode démo : tout est gardé sur ce téléphone (localStorage), rien ne part sur internet.
 function apiDemo() {
@@ -186,7 +224,7 @@ function apiDemo() {
   const charger = () => {
     if (db) return db;
     try { db = JSON.parse(localStorage.getItem(CLE) || "null"); } catch (e) {}
-    if (!db) { db = window.donneesDemo(); sauver(); }
+    if (!db || !db.fidelite) { db = window.donneesDemo(); sauver(); }   // anciennes données de démo : on repart de zéro
     return db;
   };
   const sauver = () => { try { localStorage.setItem(CLE, JSON.stringify(db)); } catch (e) {} };
@@ -204,14 +242,20 @@ function apiDemo() {
       await attendre();
       const d = charger(), r = d.reglages;
       return {
-        salon: r.nom_salon, accueil: r.accueil, conseils: r.conseils, annulation: r.regle_annulation,
+        salon: r.nom_salon, accueil: r.accueil, conseils: r.conseils, annulation: r.regle_annulation, prenom_pro: r.prenom_pro, code_email: true,
         prestations: d.prestations.filter(p => p.actif).sort((a, b) => a.ordre - b.ordre || a.id - b.id)
           .map(p => ({ id: p.id, nom: p.nom, description: p.description, prix: p.prix, duree_min: p.duree_min, acompte: p.acompte ? Math.min(p.acompte_montant, p.prix) : 0 }))
       };
     },
     async creneaux(prestationId, du, au) { await attendre(); return calculerCreneaux(charger(), prestationId, du, au); },
-    async reserver(prestationId, debut, c) {
+    async demanderCode(email) {
       await attendre();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email || "").trim())) throw new Error("Adresse e-mail invalide.");
+      return { envoye: true, demo: "123456" };
+    },
+    async reserver(prestationId, debut, c, code) {
+      await attendre();
+      if (String(code || "").trim() !== "123456") { const e = new Error("Code incorrect. Vérifiez l'e-mail reçu."); e.code = true; throw e; }
       const d = charger(), p = d.prestations.find(x => String(x.id) === String(prestationId) && x.actif);
       const tel = String(c.tel || "").replace(/[^0-9+]/g, ""), prenom = String(c.prenom || "").trim(), nom = String(c.nom || "").trim();
       if (!prenom || !nom) throw new Error("Merci d'indiquer votre prénom et votre nom.");
@@ -221,14 +265,14 @@ function apiDemo() {
       const jour = ymd(debut);
       if (!calculerCreneaux(d, prestationId, jour, jour).includes(new Date(debut).toISOString())) throw new Error("Ce créneau vient d'être pris : choisissez-en un autre.");
       let cl = d.clientes.find(x => x.tel === tel && x.prenom.toLowerCase() === prenom.toLowerCase());
-      if (!cl) { cl = { id: nouvelId("clientes"), prenom, nom, tel, email: c.email.trim().toLowerCase(), notes: "", cree_le: new Date().toISOString() }; d.clientes.push(cl); }
+      if (!cl) { cl = { ...CLIENTE_VIDE, id: nouvelId("clientes"), prenom, nom, tel, email: c.email.trim().toLowerCase(), cree_le: new Date().toISOString() }; d.clientes.push(cl); }
       const acompte = p.acompte ? Math.min(p.acompte_montant, p.prix) : 0;
       const r = { id: nouvelId("rdv"), cliente_id: cl.id, prestation_id: p.id, prestation_nom: p.nom, debut: new Date(debut).toISOString(),
         fin: new Date(+new Date(debut) + p.duree_min * 60000).toISOString(), prix: p.prix, acompte, acompte_recu: false, acompte_recu_le: null,
-        acompte_mode: "", solde_recu: false, solde_recu_le: null, solde_mode: "", statut: "a_venir", note: "", source: "en_ligne", cree_le: new Date().toISOString() };
+        acompte_mode: "", solde_recu: false, solde_recu_le: null, solde_mode: "", statut: "demande", note: "", mapping: null, diametre: "", source: "en_ligne", cree_le: new Date().toISOString() };
       d.rdv.push(r); sauver();
       return { prestation: r.prestation_nom, debut: r.debut, prix: r.prix, acompte, paiement: acompte ? d.reglages.paiement_acompte : "",
-        delai_acompte_heures: d.reglages.delai_acompte_heures, annulation: d.reglages.regle_annulation };
+        delai_acompte_heures: d.reglages.delai_acompte_heures, annulation: d.reglages.regle_annulation, prenom_pro: d.reglages.prenom_pro };
     },
     connecte: () => connecte,
     email: () => "demo@exemple.fr",
@@ -237,7 +281,7 @@ function apiDemo() {
     async toutCharger() { await attendre(); return copie(charger()); },
     async ajouter(table, ligne) {
       const d = charger(), x = { ...copie(ligne), id: nouvelId(table) };
-      if (table === "clientes") x.cree_le = new Date().toISOString();
+      if (table === "clientes") Object.assign(x, { ...CLIENTE_VIDE, ...x, cree_le: new Date().toISOString() });
       if (table === "rdv") Object.assign(x, { cree_le: new Date().toISOString(), source: "pro" }, copie(ligne), { id: x.id });
       d[table].push(x); sauver(); return copie(x);
     },
@@ -250,7 +294,7 @@ function apiDemo() {
     async supprimer(table, id) {
       const d = charger();
       d[table] = d[table].filter(y => String(y.id) !== String(id));
-      if (table === "clientes") d.rdv.forEach(r => { if (r.cliente_id === id) r.cliente_id = null; });
+      if (table === "clientes") { d.rdv.forEach(r => { if (r.cliente_id === id) r.cliente_id = null; }); d.clientes.forEach(c => { if (c.parrain_id === id) c.parrain_id = null; }); }
       if (table === "prestations") d.rdv.forEach(r => { if (String(r.prestation_id) === String(id)) r.prestation_id = null; });
       sauver();
     },
@@ -265,6 +309,9 @@ const ICONES = {
   suivant: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   coche: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  accueil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>',
+  chiffres: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 20v-7M12 20V5M18 20v-10"/></svg>',
+  tel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6.5 3.5h3l1.5 4-2 1.5a11 11 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2 2A16 16 0 0 1 4.5 5.5a2 2 0 0 1 2-2z"/></svg>',
   agenda: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
   euro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M17.5 6.5A7 7 0 1 0 17.5 17.5M4 10.5h9M4 13.5h9"/></svg>',
   clientes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-4 3.8-6 7.5-6s6.7 2 7.5 6"/></svg>',

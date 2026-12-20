@@ -4,14 +4,14 @@
 
 const app = document.getElementById("app");
 const S = {
-  etape: 0,           // 0 accueil, 1 prestation, 2 créneau, 3 coordonnées, 4 confirmé
+  etape: 0,           // 0 accueil, 1 prestation, 2 créneau, 3 coordonnées, 4 code reçu par e-mail, 5 demande envoyée
   cat: null,          // ce que renvoie catalogue()
   presta: null,       // prestation choisie
   semaine: lundiDe(aujourdhui()),
   creneaux: null,     // créneaux libres de la semaine affichée (null = en cours de chargement)
   jour: null, creneau: null,
   coord: { prenom: "", nom: "", tel: "", email: "" },
-  resultat: null, lu: false, erreur: "", envoi: false
+  resultat: null, lu: false, code: "", codeDemo: "", erreur: "", envoi: false
 };
 
 async function demarrer() {
@@ -36,11 +36,11 @@ async function chargerSemaine() {
 
 // ---------- Affichage ----------
 function entete() {
-  const retour = S.etape > 0 && S.etape < 4;
+  const retour = S.etape > 0 && S.etape < 5;
   return `<header class="entete">
     ${retour ? `<button class="icone" data-a="retour" aria-label="Retour">${ICONES.retour}</button>` : `<span class="etape"></span>`}
     ${marque}
-    <span class="etape">${retour ? S.etape + "/3" : ""}</span>
+    <span class="etape">${retour ? Math.min(S.etape, 3) + "/3" : ""}</span>
   </header>`;
 }
 
@@ -121,9 +121,23 @@ function coordonnees() {
       <span>J'ai lu les conseils avant rendez-vous${S.cat.annulation ? " et les conditions d'annulation" : ""}.</span></label>` : ""}
     ${S.cat.annulation ? `<p class="doux petit">${esc(S.cat.annulation)}</p>` : ""}
     ${S.erreur ? `<div class="err" role="alert">${esc(S.erreur)}</div>` : ""}
-    <button class="btn large" type="submit" ${S.envoi ? "disabled" : ""}>${S.envoi ? "Envoi…" : "Confirmer la réservation"}</button>
+    <button class="btn large" type="submit" ${S.envoi ? "disabled" : ""}>${S.envoi ? "Envoi…" : S.cat.code_email ? "Recevoir mon code" : "Envoyer ma demande"}</button>
     <p class="doux petit">Vos coordonnées servent uniquement à gérer vos rendez-vous. Elles ne sont jamais transmises à personne.
       Pour les consulter ou les faire supprimer, il suffit de me le demander.</p>
+  </form>`;
+}
+
+function codeEmail() {
+  return `<form class="pile" data-f="code" novalidate>
+    <div class="script">dernière étape</div>
+    <h1>Votre code</h1>
+    <p>Un code à 6 chiffres vient d'être envoyé à <strong>${esc(S.coord.email)}</strong>. Il est valable 15 minutes.</p>
+    ${S.codeDemo ? `<div class="ok">Mode démo : le code est ${esc(S.codeDemo)}</div>` : ""}
+    <label class="champ">Code reçu par e-mail
+      <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" value="${esc(S.code)}" style="font-size:24px;letter-spacing:6px;text-align:center"></label>
+    ${S.erreur ? `<div class="err" role="alert">${esc(S.erreur)}</div>` : ""}
+    <button class="btn large" type="submit" ${S.envoi ? "disabled" : ""}>${S.envoi ? "Envoi…" : "Envoyer ma demande"}</button>
+    <p class="doux petit centre">Rien reçu ? Regardez dans les courriers indésirables, ou <button type="button" class="lien" data-a="renvoyer">renvoyez le code</button>.</p>
   </form>`;
 }
 
@@ -132,19 +146,20 @@ function confirmation() {
   return `<div class="pile centre">
     <div class="logo" style="width:64px;height:64px;background:var(--brun);color:var(--carte);border:none"><span style="position:static;width:30px;height:30px">${ICONES.coche}</span></div>
     <div class="script">merci !</div>
-    <h1>Demande enregistrée</h1>
+    <h1>Demande envoyée</h1>
+    <p class="doux">${r.prenom_pro ? esc(r.prenom_pro) + " vous confirme" : "Je vous confirme"} votre rendez-vous par e-mail très vite.</p>
     <p>${esc(r.prestation)}<br><strong>${maj(jourLong(ymd(r.debut)))} à ${heure(r.debut)}</strong></p>
     ${+r.acompte > 0 ? `<div class="carte fonce pile" style="text-align:left">
         <div class="etiquette">Acompte à verser</div>
         <div class="gros">${euros(r.acompte)}</div>
         <p class="texte-pre" style="font-size:14px">${esc(r.paiement || "Je vous indique comment le régler par message.")}</p>
-        <p style="font-size:13px">À verser sous ${r.delai_acompte_heures} h : votre créneau est confirmé dès réception.
+        <p style="font-size:13px">À verser sous ${r.delai_acompte_heures} h une fois votre rendez-vous confirmé.
           Reste à payer le jour du rendez-vous : <strong>${euros(reste)}</strong>.</p>
       </div>`
       : `<div class="carte" style="text-align:left">Pas d'acompte pour cette prestation. Règlement sur place : <strong>${euros(r.prix)}</strong>.</div>`}
     ${r.annulation ? `<p class="doux petit">${esc(r.annulation)}</p>` : ""}
     <div class="carte conseil" style="text-align:left;font-size:14px"><span style="width:20px;color:var(--brun)">${ICONES.lieu}</span>
-      <span>L'adresse et les infos d'accès vous seront envoyées par message avant le rendez-vous.</span></div>
+      <span>L'adresse et les infos d'accès vous seront envoyées avec la confirmation.</span></div>
     <button class="btn clair large" data-a="agenda">Ajouter à mon agenda</button>
     <button class="lien" data-a="accueil">Retour à l'accueil</button>
   </div>`;
@@ -157,7 +172,7 @@ function dessiner() {
       : `<p class="vide">Chargement…</p>`);
     return;
   }
-  const corps = [accueil, prestations, creneaux, coordonnees, confirmation][S.etape]();
+  const corps = [accueil, prestations, creneaux, coordonnees, codeEmail, confirmation][S.etape]();
   app.innerHTML = (DEMO_MODE ? `<div class="demo">Mode démo : les réservations restent sur ce téléphone</div>` : "") + entete() + corps;
 }
 const aller = etape => { S.etape = etape; S.erreur = ""; dessiner(); window.scrollTo(0, 0); };
@@ -184,7 +199,7 @@ app.addEventListener("click", e => {
   if (a === "recharger") { S.erreur = ""; dessiner(); demarrer(); }
   else if (a === "commencer") aller(1);
   else if (a === "retour") aller(S.etape - 1);
-  else if (a === "accueil") { S.presta = null; S.creneau = null; S.resultat = null; aller(0); }
+  else if (a === "accueil") { S.presta = null; S.creneau = null; S.resultat = null; S.code = ""; aller(0); }
   else if (a === "presta") {
     S.presta = S.cat.prestations.find(p => String(p.id) === b.dataset.id);
     S.semaine = lundiDe(aujourdhui()); S.jour = null; S.creneaux = null; S.creneau = null;
@@ -195,17 +210,47 @@ app.addEventListener("click", e => {
   else if (a === "heure") { S.creneau = b.dataset.c; dessiner(); }
   else if (a === "vers-coord") aller(3);
   else if (a === "agenda") telechargerAgenda();
+  else if (a === "renvoyer") envoyerCode();
 });
 
 app.addEventListener("input", e => {
   if (e.target.name === "lu") S.lu = e.target.checked;
+  else if (e.target.name === "code") S.code = e.target.value.replace(/\D/g, "");
   else if (e.target.name in S.coord) S.coord[e.target.name] = e.target.value;
 });
+
+async function envoyerCode() {
+  S.envoi = true; S.erreur = ""; dessiner();
+  try {
+    const r = await API.demanderCode(S.coord.email.trim());
+    S.envoi = false;
+    if (r && r.envoye === false) return envoyerDemande("");   // e-mails pas configurés : pas de code
+    S.codeDemo = (r && r.demo) || ""; S.code = "";
+    aller(4);
+  } catch (err) { S.envoi = false; S.erreur = err.message; dessiner(); }
+}
+
+async function envoyerDemande(code) {
+  S.envoi = true; S.erreur = ""; dessiner();
+  try {
+    S.resultat = await API.reserver(S.presta.id, S.creneau, S.coord, code);
+    S.envoi = false; aller(5);
+  } catch (err) {
+    S.envoi = false; S.erreur = err.message;
+    if (!err.code && S.etape === 4 && /créneau/.test(err.message)) { S.creneau = null; aller(2); S.erreur = err.message; chargerSemaine(); return; }
+    dessiner();
+  }
+}
 
 app.addEventListener("submit", async e => {
   e.preventDefault();
   const f = e.target;
-  if (f.dataset.f !== "reserver" || S.envoi) return;
+  if (S.envoi) return;
+  if (f.dataset.f === "code") {
+    if (!/^\d{6}$/.test(S.code)) { S.erreur = "Le code fait 6 chiffres."; return dessiner(); }
+    return envoyerDemande(S.code);
+  }
+  if (f.dataset.f !== "reserver") return;
   const c = S.coord;
   if (!c.prenom.trim() || !c.nom.trim()) S.erreur = "Merci d'indiquer votre prénom et votre nom.";
   else if (c.tel.replace(/[^0-9+]/g, "").length < 10) S.erreur = "Merci d'indiquer un numéro de téléphone valide.";
@@ -213,13 +258,7 @@ app.addEventListener("submit", async e => {
   else if (f.lu && !f.lu.checked) S.erreur = "Merci de confirmer que vous avez lu les conseils.";
   else S.erreur = "";
   if (S.erreur) return dessiner();
-  S.envoi = true; dessiner();
-  try {
-    S.resultat = await API.reserver(S.presta.id, S.creneau, c);
-    S.envoi = false; aller(4);
-  } catch (err) {
-    S.envoi = false; S.erreur = err.message; dessiner();
-  }
+  if (S.cat.code_email) envoyerCode(); else envoyerDemande("");
 });
 
 demarrer();

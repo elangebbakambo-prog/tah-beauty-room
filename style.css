@@ -11,6 +11,7 @@
   --or: #e6c77a;
   --corail: #d43d31;    /* script « bienvenue » */
   --vert: #3f6b3a;      /* payé */
+  --vert-fonce: #213d22; /* chiffre d'affaires, bouton principal de la fiche */
   --titre: "Italiana", Georgia, serif;
   --script: "Allura", cursive;
   --corps: "Quicksand", system-ui, sans-serif;
@@ -151,3 +152,22 @@ details.reglage[open] summary::after { content: "–"; }
 details.reglage[open] { padding-bottom: 14px; }
 .demo { background: var(--or); color: var(--texte); text-align: center; font-size: 12px; font-weight: 600; padding: 6px 10px; }
 .message { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--texte); color: var(--carte); padding: 10px 18px; border-radius: 20px; font-size: 14px; z-index: 20; max-width: 90vw; }
+
+/* ---------- Ajouts V1 ---------- */
+.avatar { flex: none; border-radius: 50%; background: #f1cfc6; color: #8a2a20; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; object-fit: cover; margin: 0 auto; }
+.pastille.niveau { background: #ecdcaa; color: #5d4510; }
+.pastille.parrain { background: #d9e6d6; color: #213d22; font-family: inherit; cursor: pointer; }
+.pastille.demande { background: var(--corail); color: #fff; }
+.carte.vert, .tuile.vert, .btn.vert { background: var(--vert-fonce); color: #f6efe4; border: none; }
+.tuile.vert small { color: var(--or); }
+.tuile.vert b { color: #f6efe4; }
+.carte.vert { text-align: left; width: 100%; }
+.carte.vert svg { color: var(--or); }
+.detail { display: grid; grid-template-columns: 110px 1fr; gap: 8px; font-size: 14px; }
+.ligne-histo { width: 100%; border: none; background: none; padding: 8px 0; border-bottom: 1px solid #e8dccb; font-size: 14px; text-align: left; }
+.ligne-histo:last-child { border-bottom: none; }
+.ligne-histo.annule { opacity: .5; text-decoration: line-through; }
+.demande-a-valider { border: 2px solid var(--corail); }
+.zone { display: grid; grid-template-columns: 30px 1fr 1fr; gap: 8px; align-items: end; }
+.zone .num { width: 28px; height: 28px; border-radius: 50%; background: #f1cfc6; color: #8a2a20; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-bottom: 9px; }
+.onglets button { max-width: 104px; font-size: 10.5px; }

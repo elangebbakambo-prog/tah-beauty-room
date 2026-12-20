@@ -94,7 +94,7 @@ create table if not exists rdv (
   solde_recu      boolean not null default false,        -- le reste à payer est réglé
   solde_recu_le   date,
   solde_mode      text not null default '',
-  statut          text not null default 'a_venir' check (statut in ('a_venir', 'fait', 'annule')),
+  statut          text not null default 'a_venir' check (statut in ('demande', 'a_venir', 'fait', 'annule')),
   note            text not null default '',              -- courbure, longueur, colle, remarques…
   source          text not null default 'pro' check (source in ('pro', 'en_ligne')),
   cree_le         timestamptz not null default now(),
@@ -103,6 +103,67 @@ create table if not exists rdv (
 );
 create index if not exists rdv_debut on rdv (debut);
 create index if not exists rdv_cliente on rdv (cliente_id);
+
+-- ---------------------------------------------------------------
+-- 1 bis. Ajouts du cahier des charges V1 (fiche cliente, fidélité, demandes, e-mails)
+-- ---------------------------------------------------------------
+
+-- Une réservation en ligne arrive comme « demande » : la pro l'accepte (→ à venir) ou la refuse (→ annulé)
+alter table rdv drop constraint if exists rdv_statut_check;
+alter table rdv add constraint rdv_statut_check check (statut in ('demande', 'a_venir', 'fait', 'annule'));
+
+-- Fiche cliente complète
+alter table clientes add column if not exists anniversaire date;
+alter table clientes add column if not exists instagram text not null default '';
+alter table clientes add column if not exists boisson text not null default '';
+alter table clientes add column if not exists aime text not null default '';
+alter table clientes add column if not exists allergies text not null default '';
+alter table clientes add column if not exists allergies_accord boolean not null default false;  -- la cliente a accepté qu'on les note
+alter table clientes add column if not exists photo text not null default '';      -- petite photo (JPEG compressé), jamais publique
+alter table clientes add column if not exists parrain_id uuid references clientes(id) on delete set null;
+
+-- Le schéma de la pose (mapping de l'œil) : [{"l": 9, "c": "C"}, …] du coin interne au coin externe
+alter table rdv add column if not exists mapping jsonb;
+alter table rdv add column if not exists diametre text not null default '';
+
+-- Réglages : prénom de la pro (accueil) et e-mail où recevoir les nouvelles demandes
+alter table reglages add column if not exists prenom_pro text not null default '';
+alter table reglages add column if not exists email_pro text not null default '';
+
+-- Les niveaux de fidélité, réglés par la pro (ex. 3 poses = Niveau 2, -10 %)
+create table if not exists fidelite (
+  id         bigint generated always as identity primary key,
+  poses_min  int  not null check (poses_min >= 0),
+  nom        text not null,
+  avantage   text not null default ''
+);
+
+-- Envoi des e-mails (Brevo, gratuit jusqu'à 300 par jour). Rempli UNE fois dans le SQL Editor, jamais lisible depuis l'appli.
+create table if not exists envoi_cfg (
+  id               int primary key default 1 check (id = 1),
+  brevo_cle        text not null default '',
+  expediteur_email text not null default '',
+  expediteur_nom   text not null default 'TAH Beauty Room'
+);
+
+-- Les codes de confirmation envoyés aux clientes (gardés 1 jour au plus)
+create table if not exists codes_email (
+  id        bigint generated always as identity primary key,
+  email     text not null,
+  code_hash text not null,
+  expire    timestamptz not null,
+  essais    int not null default 0,
+  cree_le   timestamptz not null default now()
+);
+create index if not exists codes_email_email on codes_email (email, cree_le);
+
+-- Vrai si les e-mails sont configurés (clé Brevo + expéditeur) et que Supabase sait envoyer (pg_net)
+create or replace function envoi_actif() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from envoi_cfg where id = 1 and brevo_cle <> '' and expediteur_email <> '')
+     and to_regproc('net.http_post') is not null;
+$$;
+
 
 -- ---------------------------------------------------------------
 -- 2. Qui a le droit de faire quoi
@@ -121,16 +182,19 @@ alter table horaires    enable row level security;
 alter table fermetures  enable row level security;
 alter table clientes    enable row level security;
 alter table rdv         enable row level security;
+alter table fidelite    enable row level security;
+alter table envoi_cfg   enable row level security;
+alter table codes_email enable row level security;
 
 -- Personne n'accède aux tables sans compte ; la table « pros » ne se modifie que dans Supabase
-revoke all on pros, reglages, prestations, horaires, fermetures, clientes, rdv from anon, authenticated;
-grant select, insert, update, delete on prestations, horaires, fermetures, clientes, rdv to authenticated;
+revoke all on pros, reglages, prestations, horaires, fermetures, clientes, rdv, fidelite, envoi_cfg, codes_email from anon, authenticated;
+grant select, insert, update, delete on prestations, horaires, fermetures, clientes, rdv, fidelite to authenticated;
 grant select, update on reglages to authenticated;
 
 do $$
 declare t text;
 begin
-  foreach t in array array['reglages', 'prestations', 'horaires', 'fermetures', 'clientes', 'rdv'] loop
+  foreach t in array array['reglages', 'prestations', 'horaires', 'fermetures', 'clientes', 'rdv', 'fidelite'] loop
     execute format('drop policy if exists pro_seulement on %I', t);
     execute format('create policy pro_seulement on %I for all to authenticated using (est_pro()) with check (est_pro())', t);
   end loop;
@@ -148,6 +212,8 @@ language sql stable security definer set search_path = public as $$
     'accueil',    r.accueil,
     'conseils',   r.conseils,
     'annulation', r.regle_annulation,
+    'prenom_pro', r.prenom_pro,
+    'code_email', envoi_actif(),
     'prestations', coalesce((
       select json_agg(json_build_object(
         'id', p.id, 'nom', p.nom, 'description', p.description, 'prix', p.prix, 'duree_min', p.duree_min,
@@ -197,15 +263,58 @@ begin
     order by 1;
 end $$;
 
--- Réserver : vérifie que le créneau est encore libre, retrouve ou crée la cliente, crée le RDV.
--- Renvoie le récapitulatif et comment payer l'acompte (mais pas l'adresse : la pro l'envoie elle-même).
+-- ---------------------------------------------------------------
+-- 4. Les e-mails (code de confirmation, demande reçue, RDV confirmé ou refusé)
+-- ---------------------------------------------------------------
+
+-- Envoie un e-mail par Brevo (en arrière-plan). Ne fait rien si les e-mails ne sont pas configurés.
+create or replace function envoyer_email(p_a text, p_sujet text, p_texte text) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare c envoi_cfg;
+begin
+  if not envoi_actif() or coalesce(p_a, '') = '' then return; end if;
+  select * into c from envoi_cfg where id = 1;
+  execute 'select net.http_post(url := $1, body := $2, headers := $3)'
+    using 'https://api.brevo.com/v3/smtp/email',
+      jsonb_build_object('sender', jsonb_build_object('name', c.expediteur_nom, 'email', c.expediteur_email),
+                         'to', jsonb_build_array(jsonb_build_object('email', p_a)),
+                         'subject', p_sujet, 'textContent', p_texte),
+      jsonb_build_object('api-key', c.brevo_cle, 'Content-Type', 'application/json', 'accept', 'application/json');
+end $$;
+
+-- Étape 1 de la réservation : envoyer un code à 6 chiffres à l'adresse de la cliente
+create or replace function demander_code(p_email text) returns json
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_email text := left(lower(btrim(coalesce(p_email, ''))), 120);
+  v_code text := lpad((floor(random() * 1000000))::int::text, 6, '0');
+begin
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Adresse e-mail invalide.'; end if;
+  if not envoi_actif() then return json_build_object('envoye', false); end if;
+  delete from codes_email where cree_le < now() - interval '1 day';
+  if (select count(*) from codes_email where email = v_email and cree_le > now() - interval '1 hour') >= 3
+     or (select count(*) from codes_email where cree_le > now() - interval '1 hour') >= 40 then
+    raise exception 'Trop de codes demandés : réessayez dans une heure.';
+  end if;
+  insert into codes_email (email, code_hash, expire) values (v_email, md5(v_email || ':' || v_code), now() + interval '15 minutes');
+  perform envoyer_email(v_email, 'Votre code de réservation : ' || v_code,
+    'Bonjour,' || chr(10) || chr(10) || 'Voici votre code pour confirmer votre demande de rendez-vous : ' || v_code ||
+    chr(10) || 'Il est valable 15 minutes.' || chr(10) || chr(10) || (select nom_salon from reglages where id = 1));
+  return json_build_object('envoye', true);
+end $$;
+
+-- Étape 2 : réserver. Vérifie le code (si les e-mails sont actifs) et que le créneau est encore libre,
+-- retrouve ou crée la cliente, crée une DEMANDE de RDV que la pro validera.
+-- Renvoie le récapitulatif et comment payer l'acompte (mais pas l'adresse : elle est envoyée à la validation).
+drop function if exists reserver(bigint, timestamptz, text, text, text, text);
 create or replace function reserver(p_prestation bigint, p_debut timestamptz,
-                                    p_prenom text, p_nom text, p_tel text, p_email text)
+                                    p_prenom text, p_nom text, p_tel text, p_email text, p_code text default null)
 returns json
 language plpgsql volatile security definer set search_path = public as $$
 declare
   r reglages;
   d prestations;
+  k codes_email;
   v_tel text := regexp_replace(coalesce(p_tel, ''), '[^0-9+]', '', 'g');
   v_jour date := (p_debut at time zone 'Europe/Paris')::date;
   c_id uuid;
@@ -218,6 +327,19 @@ begin
   if p_prenom = '' or p_nom = '' then raise exception 'Merci d''indiquer votre prénom et votre nom.'; end if;
   if length(v_tel) < 10 or length(v_tel) > 16 then raise exception 'Numéro de téléphone invalide.'; end if;
   if p_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Adresse e-mail invalide.'; end if;
+
+  -- Le code reçu par e-mail (une erreur est renvoyée sans « exception » pour que le nombre d'essais soit gardé)
+  if envoi_actif() then
+    select * into k from codes_email where email = p_email and expire > now() and essais < 5 order by cree_le desc limit 1;
+    if k.id is null then
+      return json_build_object('erreur', 'Code expiré : demandez-en un nouveau.');
+    end if;
+    if k.code_hash <> md5(p_email || ':' || btrim(coalesce(p_code, ''))) then
+      update codes_email set essais = essais + 1 where id = k.id;
+      return json_build_object('erreur', 'Code incorrect. Vérifiez l''e-mail reçu.');
+    end if;
+    delete from codes_email where email = p_email;
+  end if;
 
   select * into d from prestations where id = p_prestation and actif;
   if d.id is null then raise exception 'Cette prestation n''est plus proposée.'; end if;
@@ -239,16 +361,20 @@ begin
   end if;
 
   -- Anti-abus : pas plus de 3 rendez-vous à venir par cliente
-  if (select count(*) from rdv where cliente_id = c_id and statut = 'a_venir' and debut > now()) >= 3 then
+  if (select count(*) from rdv where cliente_id = c_id and statut in ('demande', 'a_venir') and debut > now()) >= 3 then
     raise exception 'Vous avez déjà 3 rendez-vous à venir : contactez-moi directement.';
   end if;
 
   v_acompte := case when d.acompte then least(d.acompte_montant, d.prix) else 0 end;
-  insert into rdv (cliente_id, prestation_id, prestation_nom, debut, fin, prix, acompte, source)
-  values (c_id, d.id, d.nom, p_debut, p_debut + make_interval(mins => d.duree_min), d.prix, v_acompte, 'en_ligne')
+  insert into rdv (cliente_id, prestation_id, prestation_nom, debut, fin, prix, acompte, source, statut)
+  values (c_id, d.id, d.nom, p_debut, p_debut + make_interval(mins => d.duree_min), d.prix, v_acompte, 'en_ligne', 'demande')
   returning * into nouveau;
 
   select * into r from reglages where id = 1;
+  perform envoyer_email(r.email_pro, 'Nouvelle demande : ' || p_prenom || ' ' || p_nom,
+    p_prenom || ' ' || p_nom || ' demande « ' || d.nom || ' » le ' ||
+    to_char(p_debut at time zone 'Europe/Paris', 'DD/MM à HH24"h"MI') || '.' || chr(10) ||
+    'Ouvre ton espace pro pour l''accepter ou la refuser.');
   return json_build_object(
     'prestation', nouveau.prestation_nom,
     'debut',      nouveau.debut,
@@ -256,13 +382,43 @@ begin
     'acompte',    nouveau.acompte,
     'paiement',   case when nouveau.acompte > 0 then r.paiement_acompte else '' end,
     'delai_acompte_heures', r.delai_acompte_heures,
-    'annulation', r.regle_annulation
+    'annulation', r.regle_annulation,
+    'prenom_pro', r.prenom_pro
   );
 end $$;
 
+-- Quand la pro accepte ou refuse une demande, la cliente reçoit un e-mail (avec l'adresse si c'est accepté)
+create or replace function rdv_email_statut() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r reglages; c clientes; quand text;
+begin
+  if old.statut <> 'demande' or new.statut = 'demande' then return new; end if;
+  select * into r from reglages where id = 1;
+  select * into c from clientes where id = new.cliente_id;
+  if c.id is null or c.email = '' then return new; end if;
+  quand := to_char(new.debut at time zone 'Europe/Paris', 'DD/MM à HH24"h"MI');
+  if new.statut = 'a_venir' then
+    perform envoyer_email(c.email, 'Rendez-vous confirmé le ' || quand,
+      'Bonjour ' || c.prenom || ' !' || chr(10) || chr(10) ||
+      'Votre rendez-vous « ' || new.prestation_nom || ' » est confirmé le ' || quand || '.' || chr(10) ||
+      case when new.acompte > 0 and not new.acompte_recu
+        then chr(10) || 'Acompte à verser : ' || new.acompte || ' €. ' || r.paiement_acompte || chr(10) else '' end ||
+      case when r.adresse <> '' then chr(10) || 'Adresse : ' || r.adresse || chr(10) || r.infos_acces || chr(10) else '' end ||
+      chr(10) || 'Pensez à venir sans maquillage sur les yeux. À très vite !' || chr(10) || r.nom_salon);
+  elsif new.statut = 'annule' then
+    perform envoyer_email(c.email, 'Votre demande de rendez-vous',
+      'Bonjour ' || c.prenom || ',' || chr(10) || chr(10) ||
+      'Désolée, le créneau du ' || quand || ' n''est finalement pas disponible.' || chr(10) ||
+      'N''hésitez pas à en choisir un autre sur la page de réservation.' || chr(10) || chr(10) || r.nom_salon);
+  end if;
+  return new;
+end $$;
+drop trigger if exists rdv_email_statut on rdv;
+create trigger rdv_email_statut after update of statut on rdv for each row execute function rdv_email_statut();
+
 -- Les fonctions ne sont utilisables que par ceux qui en ont besoin
-revoke execute on function est_pro(), catalogue(), creneaux(bigint, date, date),
-  reserver(bigint, timestamptz, text, text, text, text) from public;
+revoke execute on function est_pro(), catalogue(), creneaux(bigint, date, date), envoi_actif(), envoyer_email(text, text, text),
+  demander_code(text), reserver(bigint, timestamptz, text, text, text, text, text), rdv_email_statut() from public;
 grant execute on function est_pro() to authenticated;
-grant execute on function catalogue(), creneaux(bigint, date, date),
-  reserver(bigint, timestamptz, text, text, text, text) to anon, authenticated;
+grant execute on function catalogue(), creneaux(bigint, date, date), demander_code(text),
+  reserver(bigint, timestamptz, text, text, text, text, text) to anon, authenticated;

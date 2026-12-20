@@ -16,7 +16,7 @@ async function premierCreneau(page) {
   for (let i = 0; i < 4; i++) {
     await expect(page.getByText("Recherche des créneaux…")).toHaveCount(0);
     if (await page.locator(".heure").count()) break;
-    await page.getByRole("button", { name: "Semaine suivante" }).click();
+    await page.getByRole("button", { name: "Semaine suivante", exact: true }).click();
   }
   const h = page.locator(".heure").first();
   const libelle = await h.textContent();
@@ -34,19 +34,28 @@ test("Une cliente réserve une pose avec acompte", async ({ page }) => {
   await premierCreneau(page);
   await page.getByRole("button", { name: "Continuer" }).click();
 
-  await page.getByRole("button", { name: "Confirmer la réservation" }).click();
+  await page.getByRole("button", { name: "Recevoir mon code" }).click();
   await expect(page.locator(".err")).toContainText("prénom");                   // formulaire vide refusé
 
   await page.getByLabel("Prénom").fill("Julie");
   await page.getByLabel("Nom", { exact: true }).fill("Moreau");
   await page.getByLabel("Téléphone").fill("06 11 22 33 44");
   await page.getByLabel("E-mail").fill("julie@exemple.fr");
-  await page.getByRole("button", { name: "Confirmer la réservation" }).click();
+  await page.getByRole("button", { name: "Recevoir mon code" }).click();
   await expect(page.locator(".err")).toContainText("conseils");
   await page.getByLabel(/J'ai lu les conseils/).check();
-  await page.getByRole("button", { name: "Confirmer la réservation" }).click();
+  await page.getByRole("button", { name: "Recevoir mon code" }).click();
 
-  await expect(page.getByText("Demande enregistrée")).toBeVisible();
+  // Code reçu par e-mail (en démo : 123456)
+  await expect(page.getByRole("heading", { name: "Votre code" })).toBeVisible();
+  await page.getByLabel("Code reçu par e-mail").fill("111111");
+  await page.getByRole("button", { name: "Envoyer ma demande" }).click();
+  await expect(page.locator(".err")).toContainText("Code incorrect");
+  await page.getByLabel("Code reçu par e-mail").fill("123456");
+  await page.getByRole("button", { name: "Envoyer ma demande" }).click();
+
+  await expect(page.getByText("Demande envoyée")).toBeVisible();
+  await expect(page.getByText("Tahïs vous confirme")).toBeVisible();
   await expect(page.getByText("Acompte à verser")).toBeVisible();
   await expect(page.locator(".gros")).toHaveText("15 €");
   await expect(page.getByText(/Wero ou Lydia/)).toBeVisible();
@@ -66,8 +75,10 @@ test("Un créneau réservé n'est plus proposé", async ({ page }) => {
   await page.getByLabel("Téléphone").fill("0700000001");
   await page.getByLabel("E-mail").fill("lea@exemple.fr");
   await page.getByLabel(/J'ai lu les conseils/).check();
-  await page.getByRole("button", { name: "Confirmer la réservation" }).click();
-  await expect(page.getByText("Demande enregistrée")).toBeVisible();
+  await page.getByRole("button", { name: "Recevoir mon code" }).click();
+  await page.getByLabel("Code reçu par e-mail").fill("123456");
+  await page.getByRole("button", { name: "Envoyer ma demande" }).click();
+  await expect(page.getByText("Demande envoyée")).toBeVisible();
   await expect(page.getByText("Pas d'acompte pour cette prestation")).toBeVisible();
 
   await page.getByRole("button", { name: "Retour à l'accueil" }).click();
@@ -85,11 +96,13 @@ async function connexion(page) {
   await page.getByLabel("E-mail").fill("pro@exemple.fr");
   await page.getByLabel("Mot de passe").fill("demo");
   await page.getByRole("button", { name: "Se connecter" }).click();
-  await expect(page.getByRole("button", { name: "Jour" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Bonjour Tahïs" })).toBeVisible();
 }
+const onglet = (page, nom) => page.locator(".onglets").getByRole("button", { name: nom }).click();
 
 test("La pro voit sa journée et note un paiement", async ({ page }) => {
   await connexion(page);
+  await onglet(page, "Agenda");
   await expect(page.locator(".rdv")).toHaveCount(2);                      // 2 RDV aujourd'hui dans la démo
   await expect(page.locator(".rdv").first()).toContainText("Sarah Petit");
   await page.locator(".rdv", { hasText: "Inès Bernard" }).click();        // dépose, pas d'acompte, 15 €
@@ -108,8 +121,8 @@ test("La pro voit sa journée et note un paiement", async ({ page }) => {
   await expect(page.locator(".rdv", { hasText: "Inès Bernard" }).locator(".pastille.paye")).toBeVisible();
 
   // Encaissements : le paiement du jour est compté
-  await page.locator(".onglets").getByRole("button", { name: "Encaissements" }).click();
-  await expect(page.getByRole("heading", { name: "Suivi des encaissements" })).toBeVisible();
+  await onglet(page, "Chiffres");
+  await expect(page.getByRole("heading", { name: "Chiffres" })).toBeVisible();
   await expect(page.locator(".liste").filter({ hasText: "Espèces" })).toContainText("Inès Bernard");
 
   // Fiche cliente : historique et note
@@ -117,7 +130,7 @@ test("La pro voit sa journée et note un paiement", async ({ page }) => {
   await page.getByPlaceholder("Rechercher").fill("ines");
   await expect(page.locator("#liste-clientes button")).toHaveCount(1);
   await page.locator("#liste-clientes button").click();
-  await expect(page.locator(".feuille")).toContainText("Dépose rapide");
+  await expect(page.locator(".feuille")).toContainText("Dépose");
 });
 
 test("La pro ajoute un rendez-vous à la main pour une nouvelle cliente", async ({ page }) => {
@@ -130,6 +143,8 @@ test("La pro ajoute un rendez-vous à la main pour une nouvelle cliente", async 
   await page.getByLabel("Prestation").selectOption({ label: "Rehaussement de cils" });
   await expect(page.getByLabel("Prix (€)")).toHaveValue("45");
   await expect(page.getByLabel(/Acompte demandé/)).toHaveValue("10");
+  const demain = new Date(Date.now() + 86400000).toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
+  await page.getByLabel("Date").fill(demain);
   await page.getByLabel("Heure").fill("18:30");
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByRole("heading", { name: "Rehaussement de cils" })).toBeVisible();
@@ -147,7 +162,7 @@ test("Réglages : une prestation modifiée apparaît sur la page de réservation
   await page.locator(".onglets").getByRole("button", { name: "Réglages" }).click();
   await page.getByText("Prestations", { exact: true }).click();
   await page.getByRole("button", { name: /Ajouter une prestation/ }).click();
-  await page.getByLabel("Nom", { exact: true }).fill("Teinture des cils");
+  await page.locator(".feuille").getByLabel("Nom", { exact: true }).fill("Teinture des cils");
   await page.getByLabel("Prix (€)").fill("20");
   await page.getByLabel("Durée (min)").fill("30");
   await page.getByLabel("Demander un acompte").check();
@@ -170,4 +185,64 @@ test("Sans connexion, l'espace pro ne montre aucune donnée", async ({ page }) =
   await page.goto("/pro.html");
   await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
   await expect(page.locator("body")).not.toContainText("Camille");
+});
+
+test("La pro valide une demande en ligne depuis l'accueil", async ({ page }) => {
+  await connexion(page);
+  await expect(page.getByText("1 demande à valider")).toBeVisible();
+  await page.locator(".rdv", { hasText: "Léa Martin" }).click();
+  await expect(page.locator(".feuille")).toContainText("Demande à valider");
+  await page.getByRole("button", { name: "Accepter" }).click();
+  await expect(page.locator(".message")).toContainText("Demande acceptée");
+  await expect(page.locator(".feuille")).not.toContainText("Demande à valider");
+  await page.getByRole("button", { name: "Retour" }).click();
+  await expect(page.getByText("demande à valider")).toHaveCount(0);
+});
+
+test("Fiche cliente : petits détails, fidélité, parrainage et schéma de la dernière pose", async ({ page }) => {
+  await connexion(page);
+  await onglet(page, "Clientes");
+  await page.locator("#liste-clientes button", { hasText: "Camille" }).click();
+  const f = page.locator(".feuille");
+  await expect(f).toContainText("@camille.d");
+  await expect(f).toContainText("Niveau 2 · 4 poses");
+  await expect(f).toContainText("Parrainée par Sarah Petit");
+  await expect(f).toContainText("Thé vert");
+  await expect(f.locator("svg[aria-label^='Schéma de la pose']")).toBeVisible();
+  // Compléter la fiche : allergies sans accord refusées
+  await page.getByRole("button", { name: "Compléter la fiche" }).click();
+  await page.getByLabel("Boisson préférée").fill("Café");
+  await page.locator("input[name=allergies_accord]").uncheck();
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.locator(".err")).toContainText("accord");
+  await page.locator("input[name=allergies_accord]").check();
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(f).toContainText("Café");
+});
+
+test("Schéma de la pose : ajouter une zone et enregistrer", async ({ page }) => {
+  await connexion(page);
+  await page.locator(".rdv", { hasText: "Sarah Petit" }).first().click();
+  await page.getByRole("button", { name: "Remplir le schéma" }).click();
+  await expect(page.locator(".zone")).toHaveCount(5);
+  await page.getByRole("button", { name: "+ Ajouter une zone" }).click();
+  await expect(page.locator(".zone")).toHaveCount(6);
+  await page.locator("input[name=l5]").fill("13");
+  await page.locator("select[name=c5]").selectOption("D");
+  await page.getByLabel("Diamètre / épaisseur").fill("0,05");
+  await page.getByRole("button", { name: "Enregistrer le schéma" }).click();
+  await expect(page.locator(".message")).toContainText("Schéma enregistré");
+  await expect(page.locator(".feuille svg[aria-label*='13 mm D']")).toBeVisible();
+  await expect(page.locator(".feuille")).toContainText("diamètre 0,05");
+});
+
+test("Réglages : ajouter un niveau de fidélité", async ({ page }) => {
+  await connexion(page);
+  await onglet(page, "Réglages");
+  await page.getByText("Fidélité", { exact: true }).click();
+  const form = page.locator("form[data-f=niveau]");
+  await form.getByLabel("Nom", { exact: true }).fill("Niveau VIP");
+  await form.getByLabel("Dès (poses)").fill("15");
+  await form.getByRole("button", { name: "Ajouter" }).click();
+  await expect(page.getByText("Dès 15 poses")).toBeVisible();
 });

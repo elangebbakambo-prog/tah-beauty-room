@@ -9,7 +9,7 @@ document.body.appendChild(feuilleEl);
 
 const P = {
   data: null, erreur: "", chargement: false,
-  onglet: "agenda", vue: "jour", jour: aujourdhui(), mois: aujourdhui().slice(0, 7),
+  onglet: "accueil", vue: "jour", jour: aujourdhui(), periode: "semaine", refChiffres: aujourdhui(), mapEdit: null,
   feuille: null,        // écran ouvert par-dessus : { type: "rdv" | "form-rdv" | "cliente" | "form-cliente" | "form-presta", ... }
   recherche: "", armer: null, forcer: null
 };
@@ -78,7 +78,7 @@ function carteRdv(r, avecJour = false) {
     <span class="h">${heure(r.debut)}<small>${duree(Math.round((new Date(r.fin) - new Date(r.debut)) / 60000))}</small></span>
     <span><span class="qui">${esc(nomDe(cliente(r.cliente_id)))}</span><br>
       <span class="doux">${avecJour ? maj(jourLong(ymd(r.debut))) + " · " : ""}${esc(r.prestation_nom)} · ${euros(r.prix)}</span></span>
-    <span class="pile" style="gap:4px;align-items:flex-end">${pastille(p.etat)}${r.statut === "fait" ? '<span class="pastille faite">Faite</span>' : ""}</span>
+    <span class="pile" style="gap:4px;align-items:flex-end">${r.statut === "demande" ? pastille("demande") : pastille(p.etat)}${r.statut === "fait" ? '<span class="pastille faite">Faite</span>' : ""}</span>
   </button>`;
 }
 
@@ -101,8 +101,8 @@ function ongletAgenda() {
   }).join("");
   return `${entete(marque, `<button class="icone" data-a="nouveau-rdv" aria-label="Nouveau rendez-vous">${ICONES.plus}</button>`)}
   <div class="pile">
-    ${attente.length ? `<button class="carte entre" data-a="onglet" data-o="encaissements" style="border:none;text-align:left">
-      <span><strong>${attente.length} acompte${attente.length > 1 ? "s" : ""} en attente</strong><br><span class="doux">À vérifier dans Encaissements</span></span>${ICONES.suivant.replace("<svg", '<svg width="20"')}</button>` : ""}
+    ${attente.length ? `<button class="carte entre" data-a="onglet" data-o="chiffres" style="border:none;text-align:left">
+      <span><strong>${attente.length} acompte${attente.length > 1 ? "s" : ""} en attente</strong><br><span class="doux">À vérifier dans Chiffres</span></span>${ICONES.suivant.replace("<svg", '<svg width="20"')}</button>` : ""}
     <div class="entre">
       <div class="bascule"><button data-a="vue" data-v="jour" class="${P.vue === "jour" ? "actif" : ""}">Jour</button><button data-a="vue" data-v="semaine" class="${P.vue === "semaine" ? "actif" : ""}">Semaine</button></div>
       ${P.jour !== auj ? `<button class="lien" data-a="aujourdhui">Aujourd'hui</button>` : ""}
@@ -146,6 +146,12 @@ function feuilleRdv(r) {
     <div>${r.source === "en_ligne" ? '<div class="etiquette">Réservé en ligne</div>' : ""}<h1>${esc(r.prestation_nom)}</h1>
       <p>${maj(jourLong(ymd(r.debut)))} · ${heure(r.debut)} – ${heure(r.fin)}</p></div>
     ${annule ? `<div class="err">Rendez-vous annulé</div>` : ""}
+    ${r.statut === "demande" ? `<div class="carte pile demande-a-valider">
+      <strong>Demande à valider</strong>
+      <p class="doux">${c && c.email ? "La cliente reçoit un e-mail dès que tu acceptes (avec l'adresse) ou refuses." : "Préviens la cliente par SMS une fois ta décision prise."}</p>
+      <div class="ligne"><button class="btn vert" data-a="accepter" style="flex:1">Accepter</button>
+        <button class="btn danger ${armé("refuser") ? "confirmer" : ""}" data-a="refuser">${armé("refuser") ? "Confirmer le refus" : "Refuser"}</button></div>
+    </div>` : ""}
     <div class="carte pile">
       ${c ? `<button class="entre lien" data-a="ouvrir-cliente" data-id="${esc(c.id)}" style="text-decoration:none;padding:0">
           <span class="qui" style="font-size:18px">${esc(nomDe(c))}</span>${ICONES.suivant.replace("<svg", '<svg width="20"')}</button>
@@ -161,7 +167,7 @@ function feuilleRdv(r) {
       ${interrupteur("solde_recu", +r.acompte > 0 ? "Reste payé" : "Payé", p.prix - +r.acompte)}
       <div class="entre bloc"><span>Reste à payer</span><strong class="gros" style="font-size:26px">${euros(p.reste)}</strong></div>
     </div>
-    ${annule ? "" : r.statut === "fait"
+    ${annule || r.statut === "demande" ? "" : r.statut === "fait"
       ? `<div class="ok entre"><span>Prestation faite</span><button class="lien" data-a="statut" data-s="a_venir" style="padding:0">Annuler</button></div>`
       : `<button class="btn large" data-a="statut" data-s="fait">${ICONES.coche.replace("<svg", '<svg width="20"')} Prestation faite</button>`}
     <form class="carte pile" data-f="note">
@@ -169,7 +175,8 @@ function feuilleRdv(r) {
         <textarea name="note" placeholder="Courbure, longueur, épaisseur, colle utilisée, remarques…">${esc(r.note)}</textarea></label>
       <button class="btn petit" type="submit">Enregistrer la note</button>
     </form>
-    ${m && c.tel && !annule ? `<div class="carte pile">
+    ${annule || r.statut === "demande" ? "" : carteMapping(r)}
+    ${m && c.tel && !annule && r.statut !== "demande" ? `<div class="carte pile">
       <span class="etiquette">Envoyer un message</span>
       <p class="doux">La confirmation contient l'adresse et les infos d'accès.</p>
       <div class="ligne" style="flex-wrap:wrap"><strong style="width:100%">Confirmation</strong>
@@ -184,9 +191,47 @@ function feuilleRdv(r) {
       ${annule
         ? `<button class="btn clair petit" data-a="statut" data-s="a_venir">Rétablir</button>
            <button class="btn danger petit ${armé("suppr-rdv") ? "confirmer" : ""}" data-a="supprimer-rdv">${armé("suppr-rdv") ? "Appuie encore pour supprimer" : "Supprimer"}</button>`
-        : `<button class="btn danger petit ${armé("annuler-rdv") ? "confirmer" : ""}" data-a="annuler-rdv">${armé("annuler-rdv") ? "Appuie encore pour annuler" : "Annuler le RDV"}</button>`}
+        : r.statut === "demande" ? "" : `<button class="btn danger petit ${armé("annuler-rdv") ? "confirmer" : ""}" data-a="annuler-rdv">${armé("annuler-rdv") ? "Appuie encore pour annuler" : "Annuler le RDV"}</button>`}
     </div>
   </div>`;
+}
+
+// ---------- Schéma de la pose (mapping de l'œil) ----------
+function zonesProposees(r) {
+  if (r.mapping && r.mapping.length) return r.mapping;
+  // Par défaut : le schéma de sa dernière pose, sinon 5 zones
+  const avant = P.data.rdv.filter(x => x.cliente_id && x.cliente_id === r.cliente_id && x.id !== r.id && x.mapping && x.mapping.length)
+    .sort((a, b) => (a.debut < b.debut ? 1 : -1))[0];
+  return avant ? avant.mapping : MAPPING_DEFAUT;
+}
+function carteMapping(r) {
+  const edition = P.mapEdit && P.mapEdit.id === r.id;
+  if (!edition) return `<div class="carte pile">
+      <div class="entre"><span class="etiquette">Schéma de la pose</span>${r.diametre ? `<span class="doux">diamètre ${esc(r.diametre)}</span>` : ""}</div>
+      ${r.mapping && r.mapping.length ? dessinOeil(r.mapping) : `<p class="doux">Pas encore de schéma pour ce rendez-vous.</p>`}
+      <button class="btn clair petit" data-a="editer-mapping">${r.mapping && r.mapping.length ? "Modifier le schéma" : "Remplir le schéma"}</button>
+    </div>`;
+  const z = P.mapEdit.zones;
+  return `<form class="carte pile" data-f="mapping">
+    <span class="etiquette">Schéma de la pose</span>
+    ${dessinOeil(z)}
+    <p class="doux petit">Du coin interne (zone 1) au coin externe. Longueur en mm, courbure C, CC ou D.</p>
+    ${z.map((x, i) => `<div class="zone">
+      <span class="num">${i + 1}</span>
+      <label class="champ">Longueur<input name="l${i}" type="number" min="4" max="20" step="0.5" inputmode="decimal" value="${esc(x.l)}" data-a="zone"></label>
+      <label class="champ">Courbure<select name="c${i}" data-a="zone">${options(["B", "C", "CC", "D", "L"].map(v => [v, v]), x.c)}</select></label>
+    </div>`).join("")}
+    <div class="ligne">
+      <button type="button" class="btn clair petit" data-a="zone-moins" ${z.length <= 2 ? "disabled" : ""}>– Retirer une zone</button>
+      <button type="button" class="btn petit" data-a="zone-plus" ${z.length >= 9 ? "disabled" : ""}>+ Ajouter une zone</button>
+    </div>
+    <label class="champ">Diamètre / épaisseur<input name="diametre" value="${esc(P.mapEdit.diametre)}" placeholder="0,07"></label>
+    <div class="ligne"><button class="btn petit" type="submit">Enregistrer le schéma</button><button type="button" class="lien" data-a="annuler-mapping">Annuler</button></div>
+  </form>`;
+}
+// Relit les zones saisies (avant d'ajouter/retirer une zone, ou d'enregistrer)
+function lireZones(form) {
+  return P.mapEdit.zones.map((z, i) => ({ l: +String(form["l" + i].value).replace(",", ".") || z.l, c: form["c" + i].value }));
 }
 
 // ---------- Formulaire rendez-vous (nouveau ou modifier) ----------
@@ -263,48 +308,113 @@ async function enregistrerRdv(form) {
   dessiner();
 }
 
-// ---------- Encaissements ----------
-function ongletEncaissements() {
-  const d = P.data, mois = P.mois, now = Date.now();
+// ---------- Accueil ----------
+function ongletAccueil() {
+  const d = P.data, auj = aujourdhui(), maintenant = new Date().toISOString();
+  const r = d.reglages;
+  const duJour = trier(d.rdv.filter(x => ymd(x.debut) === auj && x.statut !== "annule" && x.statut !== "demande"));
+  const demandes = trier(d.rdv.filter(x => x.statut === "demande" && x.fin >= maintenant));
+  const lundi = lundiDe(auj), dimanche = ajouterJours(lundi, 6);
+  const semaine = d.rdv.filter(x => x.statut === "fait" && ymd(x.debut) >= lundi && ymd(x.debut) <= dimanche);
+  const ca = semaine.reduce((s, x) => s + +x.prix, 0);
+  // Clientes à venir : les prochains RDV (7 jours), une ligne par cliente
+  const vues = new Set();
+  const aVenir = trier(d.rdv.filter(x => x.statut === "a_venir" && x.debut >= maintenant && ymd(x.debut) <= ajouterJours(auj, 7)))
+    .filter(x => x.cliente_id && !vues.has(x.cliente_id) && vues.add(x.cliente_id)).slice(0, 5);
+  const dernierePose = id => d.rdv.filter(x => x.cliente_id === id && x.statut === "fait").sort((a, b) => (a.debut < b.debut ? 1 : -1))[0];
+  return `<header class="entete">
+      <div><div class="doux">${maj(jourLong(auj))}</div><h1 style="font-size:28px">Bonjour${r.prenom_pro ? " " + esc(r.prenom_pro) : ""}</h1></div>
+      <button class="icone" data-a="nouveau-rdv" aria-label="Nouveau rendez-vous">${ICONES.plus}</button>
+    </header>
+  <div class="pile">
+    ${demandes.length ? `<div class="entre"><h3>${demandes.length} demande${demandes.length > 1 ? "s" : ""} à valider</h3></div>
+      ${demandes.map(x => carteRdv(x, true)).join("")}` : ""}
+    <div class="entre"><h3>Aujourd'hui, ${duJour.length} rendez-vous</h3><button class="lien" data-a="onglet" data-o="agenda">Voir l'agenda</button></div>
+    ${duJour.length ? duJour.map(x => carteRdv(x)).join("") : `<p class="doux">Pas de rendez-vous aujourd'hui.</p>`}
+    <button class="carte vert entre" data-a="onglet" data-o="chiffres">
+      <span><span class="petit">Chiffre d'affaires de la semaine</span><br><span class="gros">${euros(ca)}</span><br>
+      <span class="petit">${semaine.length} pose${semaine.length > 1 ? "s" : ""} honorée${semaine.length > 1 ? "s" : ""}</span></span>${ICONES.suivant.replace("<svg", '<svg width="24"')}</button>
+    <h3>Clientes à venir</h3>
+    ${aVenir.length ? `<div class="pile" style="gap:8px">${aVenir.map(x => {
+      const c = cliente(x.cliente_id), f = fideliteDe(c.id, d.rdv, d.fidelite), der = dernierePose(c.id);
+      return `<button class="rdv" data-a="ouvrir-cliente" data-id="${esc(c.id)}" style="grid-template-columns:44px 1fr auto">
+        ${avatar(c, 44)}
+        <span><span class="qui">${esc(nomDe(c))}</span><br><span class="doux">${maj(jourLong(ymd(x.debut)))} ${heure(x.debut)}${der ? " · dernière : " + esc(der.prestation_nom) : " · 1re visite"}</span></span>
+        ${f.niveau ? `<span class="pastille niveau">${esc(f.niveau.nom)}</span>` : ""}</button>`;
+    }).join("")}</div>` : `<p class="doux">Personne dans les 7 prochains jours.</p>`}
+  </div>`;
+}
+
+// Rond avec la photo de la cliente, sinon ses initiales
+function avatar(c, taille = 44) {
+  const style = `width:${taille}px;height:${taille}px;font-size:${Math.round(taille * 0.36)}px`;
+  if (c && c.photo) return `<img class="avatar" src="${esc(c.photo)}" alt="" style="${style}">`;
+  const ini = c ? ((c.prenom || "")[0] || "") + ((c.nom || "")[0] || "") : "?";
+  return `<span class="avatar" style="${style}" aria-hidden="true">${esc(ini.toUpperCase())}</span>`;
+}
+
+// ---------- Chiffres (poses, chiffre d'affaires, encaissements) ----------
+function periodeChiffres() {
+  const ref = P.refChiffres;
+  if (P.periode === "semaine") { const l = lundiDe(ref); return { du: l, au: ajouterJours(l, 6), titre: `Semaine du ${numJour(l)} ${jourLong(l).split(" ").pop()}` }; }
+  if (P.periode === "annee") return { du: ref.slice(0, 4) + "-01-01", au: ref.slice(0, 4) + "-12-31", titre: ref.slice(0, 4) };
+  const m = ref.slice(0, 7), [a, mo] = m.split("-").map(Number);
+  return { du: m + "-01", au: new Date(Date.UTC(a, mo, 0)).toISOString().slice(0, 10), titre: maj(moisLong(m)) };
+}
+function decalerPeriode(n) {
+  const ref = P.refChiffres;
+  if (P.periode === "semaine") P.refChiffres = ajouterJours(ref, 7 * n);
+  else if (P.periode === "annee") P.refChiffres = (+ref.slice(0, 4) + n) + "-01-01";
+  else { const [a, m] = ref.split("-").map(Number); P.refChiffres = new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 10); }
+}
+
+function ongletChiffres() {
+  const d = P.data, now = Date.now(), { du, au, titre } = periodeChiffres();
+  const dans = j => j >= du && j <= au;
   const paiements = [];
   d.rdv.forEach(r => {
     const c = nomDe(cliente(r.cliente_id));
     if (+r.acompte > 0 && r.acompte_recu && r.acompte_recu_le) paiements.push({ r, c, le: r.acompte_recu_le, quoi: "Acompte", mode: r.acompte_mode, montant: +r.acompte });
     if (r.solde_recu && r.solde_recu_le && +r.prix - +r.acompte > 0) paiements.push({ r, c, le: r.solde_recu_le, quoi: +r.acompte > 0 ? "Reste" : "Paiement", mode: r.solde_mode, montant: +r.prix - +r.acompte });
   });
-  const duMois = paiements.filter(x => x.le.startsWith(mois)).sort((a, b) => (a.le < b.le ? 1 : -1));
-  const encaisse = duMois.reduce((s, x) => s + x.montant, 0);
-  const annee = paiements.filter(x => x.le.slice(0, 4) === mois.slice(0, 4) && x.le.slice(0, 7) <= mois).reduce((s, x) => s + x.montant, 0);
-  const rdvMois = trier(d.rdv.filter(r => ymd(r.debut).startsWith(mois) && r.statut !== "annule")).map(r => ({ r, p: paiement(r, now) }));
-  const attente = rdvMois.filter(x => x.p.attente > 0), aVenir = rdvMois.filter(x => x.p.aVenir > 0);
+  const recus = paiements.filter(x => dans(x.le)).sort((a, b) => (a.le < b.le ? 1 : -1));
+  const encaisse = recus.reduce((s, x) => s + x.montant, 0);
+  const faits = d.rdv.filter(r => r.statut === "fait" && dans(ymd(r.debut)));
+  const ca = faits.reduce((s, r) => s + +r.prix, 0);
+  const rdvP = trier(d.rdv.filter(r => dans(ymd(r.debut)) && r.statut !== "annule" && r.statut !== "demande")).map(r => ({ r, p: paiement(r, now) }));
+  const attente = rdvP.filter(x => x.p.attente > 0), aVenir = rdvP.filter(x => x.p.aVenir > 0);
   const somme = (l, k) => l.reduce((s, x) => s + x.p[k], 0);
   const ligneRdv = (x, k) => `<button data-a="ouvrir-rdv" data-id="${esc(x.r.id)}">
     <span><strong>${esc(nomDe(cliente(x.r.cliente_id)))}</strong><br><span class="doux">${maj(jourLong(ymd(x.r.debut)))} · ${esc(x.r.prestation_nom)}${k === "attente" && +x.r.acompte > 0 && !x.r.acompte_recu ? " · acompte non reçu" : ""}</span></span>
     <strong>${euros(x.p[k])}</strong></button>`;
-  const [a, m] = mois.split("-").map(Number);
-  const autre = n => { const x = new Date(Date.UTC(a, m - 1 + n, 1)); return x.toISOString().slice(0, 7); };
+  const bouton = (v, t) => `<button data-a="periode" data-v="${v}" class="${P.periode === v ? "actif" : ""}">${t}</button>`;
   return `${entete(marque)}
   <div class="pile">
-    <h1>Suivi des encaissements</h1>
+    <h1>Chiffres</h1>
+    <div class="bascule">${bouton("semaine", "Semaine")}${bouton("mois", "Mois")}${bouton("annee", "Année")}</div>
     <div class="nav-date">
-      <button class="icone" data-a="mois" data-m="${autre(-1)}" aria-label="Mois précédent">${ICONES.retour}</button>
-      <strong>${maj(moisLong(mois))}</strong>
-      <button class="icone" data-a="mois" data-m="${autre(1)}" aria-label="Mois suivant">${ICONES.suivant}</button>
+      <button class="icone" data-a="decaler-periode" data-n="-1" aria-label="Période précédente">${ICONES.retour}</button>
+      <strong>${titre}</strong>
+      <button class="icone" data-a="decaler-periode" data-n="1" aria-label="Période suivante">${ICONES.suivant}</button>
+    </div>
+    <div class="tuiles" style="grid-template-columns:1fr 1fr">
+      <div class="tuile vert"><small>Chiffre d'affaires</small><b>${euros(ca)}</b></div>
+      <div class="tuile"><small>Poses honorées</small><b>${faits.length}</b></div>
     </div>
     <div class="tuiles">
       <div class="tuile encaisse"><small>Encaissé</small><b>${euros(encaisse)}</b></div>
       <div class="tuile"><small>En attente</small><b>${euros(somme(attente, "attente"))}</b></div>
       <div class="tuile"><small>À venir</small><b>${euros(somme(aVenir, "aVenir"))}</b></div>
     </div>
-    <p class="doux">Depuis le 1er janvier ${a} : <strong>${euros(annee)}</strong> encaissés. « Encaissé » compte les paiements à la date où tu les as reçus.</p>
+    <p class="doux">Chiffre d'affaires = prestations faites. « Encaissé » compte les paiements à la date où tu les as reçus.</p>
     <h3>En attente</h3>
-    ${attente.length ? `<div class="liste">${attente.map(x => ligneRdv(x, "attente")).join("")}</div>` : `<p class="doux">Rien en attente ce mois-ci.</p>`}
+    ${attente.length ? `<div class="liste">${attente.map(x => ligneRdv(x, "attente")).join("")}</div>` : `<p class="doux">Rien en attente sur cette période.</p>`}
     <h3>Encaissements reçus</h3>
-    ${duMois.length ? `<div class="liste">${duMois.map(x => `<button data-a="ouvrir-rdv" data-id="${esc(x.r.id)}">
+    ${recus.length ? `<div class="liste">${recus.map(x => `<button data-a="ouvrir-rdv" data-id="${esc(x.r.id)}">
       <span><strong>${esc(x.c)}</strong><br><span class="doux">${numJour(x.le)}/${x.le.slice(5, 7)} · ${x.quoi}${x.mode ? " · " + esc(x.mode) : ""}</span></span>
-      <strong>${euros(x.montant)}</strong></button>`).join("")}</div>` : `<p class="doux">Aucun paiement reçu ce mois-ci.</p>`}
+      <strong>${euros(x.montant)}</strong></button>`).join("")}</div>` : `<p class="doux">Aucun paiement reçu sur cette période.</p>`}
     <h3>À venir</h3>
-    ${aVenir.length ? `<div class="liste">${aVenir.map(x => ligneRdv(x, "aVenir")).join("")}</div>` : `<p class="doux">Rien à venir ce mois-ci.</p>`}
+    ${aVenir.length ? `<div class="liste">${aVenir.map(x => ligneRdv(x, "aVenir")).join("")}</div>` : `<p class="doux">Rien à venir sur cette période.</p>`}
   </div>`;
 }
 
@@ -334,49 +444,110 @@ function ongletClientes() {
 function feuilleCliente(c) {
   const d = P.data, rdv = d.rdv.filter(r => r.cliente_id === c.id).sort((a, b) => (a.debut < b.debut ? 1 : -1));
   const ps = rdv.map(r => paiement(r));
-  const paye = ps.reduce((s, p) => s + p.encaisse, 0), du = ps.reduce((s, p) => s + (p.etat === "annule" ? 0 : p.attente), 0);
+  const paye = ps.reduce((s, p) => s + p.encaisse, 0);
+  const f = fideliteDe(c.id, d.rdv, d.fidelite);
+  const parrain = c.parrain_id ? cliente(c.parrain_id) : null;
+  const filleules = d.clientes.filter(x => x.parrain_id === c.id);
+  const derniere = rdv.find(r => r.statut === "fait");
+  const anniv = c.anniversaire ? `${+c.anniversaire.slice(8, 10)} ${_f({ month: "long" }).format(_utc(c.anniversaire))}` : "";
+  const age = c.anniversaire && c.anniversaire.slice(0, 4) > "1900" ? Math.floor((Date.now() - _utc(c.anniversaire)) / 31557600000) : null;
+  const detail = (l, v) => v ? `<div class="detail"><span class="doux">${l}</span><span>${v}</span></div>` : "";
   return `${entete(fermer)}
-  <div class="pile">
+  <div class="pile centre">
+    ${avatar(c, 84)}
     <h1>${esc(nomDe(c))}</h1>
-    <div class="ligne" style="flex-wrap:wrap">
-      ${c.tel ? `<a class="btn petit clair" href="tel:${esc(c.tel)}">${esc(c.tel)}</a>` : ""}
-      ${c.email ? `<a class="btn petit clair" href="mailto:${esc(c.email)}">E-mail</a>` : ""}
+    <p class="doux">${[c.instagram && "@" + esc(c.instagram.replace(/^@/, "")), esc(c.tel)].filter(Boolean).join(" · ")}</p>
+    <div class="ligne" style="justify-content:center;flex-wrap:wrap;gap:6px">
+      <span class="pastille niveau">${f.niveau ? esc(f.niveau.nom) + " · " : ""}${f.poses} pose${f.poses > 1 ? "s" : ""}</span>
+      ${parrain ? `<button class="pastille parrain" data-a="ouvrir-cliente" data-id="${esc(parrain.id)}" style="border:none">Parrainée par ${esc(nomDe(parrain))}</button>` : ""}
     </div>
-    <div class="tuiles">
-      <div class="tuile"><small>Visites</small><b>${rdv.filter(r => r.statut === "fait").length}</b></div>
-      <div class="tuile encaisse"><small>Payé</small><b>${euros(paye)}</b></div>
-      <div class="tuile"><small>En attente</small><b>${euros(du)}</b></div>
+    ${f.niveau && f.niveau.avantage ? `<p class="doux petit">Avantage : ${esc(f.niveau.avantage)}</p>` : ""}
+    ${f.prochain ? `<p class="doux petit">Encore ${f.prochain.poses_min - f.poses} pose${f.prochain.poses_min - f.poses > 1 ? "s" : ""} avant ${esc(f.prochain.nom)}</p>` : ""}
+  </div>
+  <div class="pile" style="margin-top:12px">
+    <div class="carte pile" style="gap:6px">
+      <h3>Ses petits détails</h3>
+      ${detail("Boisson", esc(c.boisson))}${detail("Anniversaire", anniv + (age !== null ? ` (${age} ans)` : ""))}
+      ${detail("Allergies", c.allergies_accord ? esc(c.allergies) : "")}${detail("Elle aime", esc(c.aime))}
+      ${detail("E-mail", c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : "")}
+      ${filleules.length ? detail("A parrainé", filleules.map(x => esc(nomDe(x))).join(", ")) : ""}
+      ${!c.boisson && !anniv && !c.allergies && !c.aime ? `<p class="doux">Rien de noté pour l'instant.</p>` : ""}
+      <button class="lien" data-a="modifier-cliente" style="align-self:flex-start">Compléter la fiche</button>
     </div>
+    ${derniere ? `<button class="carte pile" data-a="ouvrir-rdv" data-id="${esc(derniere.id)}" style="border:none;text-align:left;gap:6px">
+      <span class="entre"><h3>Dernière pose · ${numJour(ymd(derniere.debut))} ${jourLong(ymd(derniere.debut)).split(" ").pop()}</h3><span class="doux petit">Voir le détail</span></span>
+      <span>${esc(derniere.prestation_nom)}${derniere.diametre ? " · diamètre " + esc(derniere.diametre) : ""}</span>
+      ${derniere.mapping && derniere.mapping.length ? dessinOeil(derniere.mapping) : ""}
+      ${derniere.note ? `<span class="doux texte-pre">${esc(derniere.note)}</span>` : ""}
+    </button>` : ""}
     <form class="carte pile" data-f="notes-cliente">
-      <label class="champ">Notes sur la cliente<textarea name="notes" placeholder="Allergies, yeux sensibles, préférences…">${esc(c.notes)}</textarea></label>
+      <label class="champ">Notes sur la cliente<textarea name="notes" placeholder="Préférences, remarques…">${esc(c.notes)}</textarea></label>
       <button class="btn petit" type="submit">Enregistrer</button>
     </form>
-    <button class="btn large" data-a="nouveau-rdv" data-cliente="${esc(c.id)}">${ICONES.plus.replace("<svg", '<svg width="20"')} Nouveau RDV pour elle</button>
-    <h3>Historique</h3>
-    ${rdv.length ? rdv.map(r => `<button class="rdv ${r.statut === "annule" ? "annule" : ""}" data-a="ouvrir-rdv" data-id="${esc(r.id)}" style="grid-template-columns:1fr auto">
-      <span><span class="qui">${maj(jourLong(ymd(r.debut)))} ${ymd(r.debut).slice(0, 4)}</span><br><span class="doux">${esc(r.prestation_nom)} · ${euros(r.prix)}</span>
-        ${r.note ? `<br><span class="petit texte-pre">${esc(r.note)}</span>` : ""}</span>
-      ${pastille(paiement(r).etat)}</button>`).join("") : `<p class="doux">Pas encore de rendez-vous.</p>`}
+    <div class="ligne">
+      <button class="btn large vert" data-a="nouveau-rdv" data-cliente="${esc(c.id)}" style="flex:1">Nouveau rendez-vous</button>
+      ${c.tel ? `<a class="btn clair" href="tel:${esc(c.tel)}" aria-label="Appeler" style="padding:0 16px">${ICONES.tel.replace("<svg", '<svg width="22"')}</a>` : ""}
+    </div>
+    <div class="carte pile" style="gap:4px">
+      <div class="entre"><h3>Historique</h3><span class="doux">${euros(paye)} payés</span></div>
+      ${rdv.length ? rdv.map(r => `<button class="entre ligne-histo ${r.statut === "annule" ? "annule" : ""}" data-a="ouvrir-rdv" data-id="${esc(r.id)}">
+        <span>${numJour(ymd(r.debut))}/${ymd(r.debut).slice(5, 7)}/${ymd(r.debut).slice(2, 4)} · ${esc(r.prestation_nom)}</span>
+        <span>${r.statut === "demande" ? pastille("demande") : euros(r.prix)}</span></button>`).join("") : `<p class="doux">Pas encore de rendez-vous.</p>`}
+    </div>
     <div class="ligne" style="flex-wrap:wrap;margin-top:8px">
-      <button class="btn clair petit" data-a="modifier-cliente">Modifier les coordonnées</button>
       <button class="btn danger petit ${armé("suppr-cliente") ? "confirmer" : ""}" data-a="supprimer-cliente">${armé("suppr-cliente") ? "Appuie encore pour supprimer" : "Supprimer la cliente"}</button>
     </div>
-    <p class="doux petit">RGPD : si une cliente le demande, supprime sa fiche. Ses rendez-vous passés restent dans les encaissements, sans son nom.</p>
+    <p class="doux petit">RGPD : si une cliente le demande, supprime sa fiche. Ses rendez-vous passés restent dans les chiffres, sans son nom.</p>
   </div>`;
 }
 
 function feuilleFormCliente(f) {
-  const c = f.id ? cliente(f.id) : { prenom: "", nom: "", tel: "", email: "", notes: "" };
-  const champ = (n, l, t = "text") => `<label class="champ">${l}<input name="${n}" type="${t}" value="${esc(c[n])}" autocomplete="off"></label>`;
+  const c = f.id ? cliente(f.id) : { ...CLIENTE_VIDE };
+  const photo = f.photo !== undefined ? f.photo : c.photo;
+  const champ = (n, l, t = "text", extra = "") => `<label class="champ">${l}<input name="${n}" type="${t}" value="${esc(c[n] ?? "")}" autocomplete="off" ${extra}></label>`;
+  const autres = [...P.data.clientes].filter(x => x.id !== f.id).sort((a, b) => nomDe(a).localeCompare(nomDe(b), "fr"));
   return `${entete(fermer)}
   <form class="pile" data-f="cliente" novalidate>
-    <h1>${f.id ? "Modifier la cliente" : "Nouvelle cliente"}</h1>
+    <h1>${f.id ? "Modifier la fiche" : "Nouvelle cliente"}</h1>
+    <div class="ligne">
+      ${avatar({ ...c, photo }, 72)}
+      <label class="btn clair petit" style="cursor:pointer">${photo ? "Changer la photo" : "Ajouter une photo"}
+        <input type="file" accept="image/*" data-a="photo" hidden></label>
+      ${photo ? `<button type="button" class="lien" data-a="retirer-photo">Retirer</button>` : ""}
+    </div>
     <div class="deux">${champ("prenom", "Prénom")}${champ("nom", "Nom")}</div>
     ${champ("tel", "Téléphone", "tel")}${champ("email", "E-mail", "email")}
+    ${champ("instagram", "Instagram", "text", 'placeholder="pseudo"')}
+    ${champ("anniversaire", "Date de naissance", "date")}
+    ${champ("boisson", "Boisson préférée", "text", 'placeholder="Thé vert, eau…"')}
+    ${champ("aime", "Ce qu'elle aime", "text", 'placeholder="Rendu naturel, petits détails…"')}
+    <div class="carte pile">
+      <label class="champ">Allergies<input name="allergies" value="${esc(c.allergies)}" placeholder="Aucune connue, colle…" autocomplete="off"></label>
+      <label class="case"><input type="checkbox" name="allergies_accord" ${c.allergies_accord ? "checked" : ""}>
+        <span>La cliente est d'accord pour que je note ses allergies (donnée de santé : son accord est obligatoire).</span></label>
+    </div>
+    <label class="champ">Parrainée par<select name="parrain_id">${options([["", "Personne"], ...autres.map(x => [x.id, nomDe(x)])], c.parrain_id || "")}</select></label>
     ${f.id ? "" : `<label class="champ">Notes<textarea name="notes"></textarea></label>`}
     <div class="zone-err"></div>
     <button class="btn large" type="submit">Enregistrer</button>
   </form>`;
+}
+
+// Photo de la cliente : réduite à 320 px et compressée sur le téléphone avant l'envoi
+function reduirePhoto(fichier) {
+  return new Promise((ok, ko) => {
+    const img = new Image(), url = URL.createObjectURL(fichier);
+    img.onload = () => {
+      const t = 320, k = Math.min(1, t / Math.max(img.width, img.height));
+      const cv = document.createElement("canvas");
+      const w = Math.round(img.width * k), h = Math.round(img.height * k), cote = Math.min(w, h);
+      cv.width = cv.height = cote;
+      cv.getContext("2d").drawImage(img, (w - cote) / 2 / k, (h - cote) / 2 / k, cote / k, cote / k, 0, 0, cote, cote);
+      URL.revokeObjectURL(url); ok(cv.toDataURL("image/jpeg", 0.8));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); ko(new Error("Image illisible")); };
+    img.src = url;
+  });
 }
 
 // ---------- Réglages ----------
@@ -395,6 +566,32 @@ function ongletReglages() {
       <input readonly value="${esc(lien)}" aria-label="Lien de réservation">
       <div class="ligne"><button class="btn petit" data-a="copier-lien">Copier</button>${navigator.share ? `<button class="btn petit clair" data-a="partager-lien">Partager</button>` : ""}</div>
     </div>
+
+    <details class="reglage" ${P.ouvert === "profil" ? "open" : ""} data-section="profil"><summary>Mon profil</summary>
+      <form class="pile" data-f="reglages">
+        ${ch("prenom_pro", "Mon prénom (accueil et page de réservation)")}
+        ${ch("email_pro", "E-mail où recevoir les nouvelles demandes", "email")}
+        ${ch("nom_salon", "Nom du salon")}
+        <button class="btn petit" type="submit">Enregistrer</button>
+      </form>
+    </details>
+
+    <details class="reglage" ${P.ouvert === "fidelite" ? "open" : ""} data-section="fidelite"><summary>Fidélité</summary>
+      <div class="pile">
+        <p class="doux">Le niveau de chaque cliente se calcule tout seul d'après ses poses honorées (rendez-vous « Prestation faite »).</p>
+        <div class="liste">${[...(d.fidelite || [])].sort((a, b) => a.poses_min - b.poses_min).map(n => `<div>
+          <span><strong>${esc(n.nom)}</strong><br><span class="doux">Dès ${n.poses_min} pose${n.poses_min > 1 ? "s" : ""}${n.avantage ? " · " + esc(n.avantage) : ""}</span></span>
+          <button class="lien" data-a="suppr-niveau" data-id="${esc(n.id)}">Supprimer</button></div>`).join("") || '<p class="doux" style="padding:12px 14px">Aucun niveau pour l\'instant.</p>'}</div>
+        <form class="pile" data-f="niveau">
+          <span class="etiquette">Ajouter un niveau</span>
+          <div class="deux"><label class="champ">Nom<input name="nom" placeholder="Niveau 2" required></label>
+            <label class="champ">Dès (poses)<input name="poses_min" type="number" min="0" step="1" inputmode="numeric" required></label></div>
+          <label class="champ">Avantage (facultatif)<input name="avantage" placeholder="-5 € sur le remplissage"></label>
+          <div class="zone-err"></div>
+          <button class="btn petit" type="submit">Ajouter</button>
+        </form>
+      </div>
+    </details>
 
     <details class="reglage" ${P.ouvert === "prestations" ? "open" : ""} data-section="prestations"><summary>Prestations</summary>
       <div class="pile">
@@ -516,10 +713,10 @@ function dessiner() {
       <button class="btn large" data-a="deconnexion">Se déconnecter</button></div>`;
     return;
   }
-  const contenu = { agenda: ongletAgenda, encaissements: ongletEncaissements, clientes: ongletClientes, reglages: ongletReglages }[P.onglet]();
+  const contenu = { accueil: ongletAccueil, agenda: ongletAgenda, chiffres: ongletChiffres, clientes: ongletClientes, reglages: ongletReglages }[P.onglet]();
   const onglet = (o, t, i) => `<button data-a="onglet" data-o="${o}" class="${P.onglet === o ? "actif" : ""}" ${P.onglet === o ? 'aria-current="page"' : ""}>${ICONES[i]}${t}</button>`;
   app.innerHTML = bandeau + (P.erreur ? `<div class="err" style="margin-top:10px">${esc(P.erreur)}</div>` : "") + contenu +
-    `<nav class="onglets">${onglet("agenda", "Agenda", "agenda")}${onglet("encaissements", "Encaissements", "euro")}${onglet("clientes", "Clientes", "clientes")}${onglet("reglages", "Réglages", "reglages")}</nav>`;
+    `<nav class="onglets">${onglet("accueil", "Accueil", "accueil")}${onglet("agenda", "Agenda", "agenda")}${onglet("clientes", "Clientes", "clientes")}${onglet("chiffres", "Chiffres", "chiffres")}${onglet("reglages", "Réglages", "reglages")}</nav>`;
 
   const f = P.feuille;
   let html = "";
@@ -539,15 +736,15 @@ function dessiner() {
 
 // Ouvrir un écran par-dessus, en gardant le précédent pour le bouton Retour
 const pile = [];
-function ouvrir(f) { if (P.feuille) pile.push(P.feuille); P.feuille = f; P.armer = null; P.forcer = null; dessiner(); feuilleEl.scrollTop = 0; }
-function retour() { P.feuille = pile.pop() || null; P.armer = null; P.forcer = null; dessiner(); }
+function ouvrir(f) { if (P.feuille) pile.push(P.feuille); P.feuille = f; P.armer = null; P.forcer = null; P.mapEdit = null; dessiner(); feuilleEl.scrollTop = 0; }
+function retour() { P.feuille = pile.pop() || null; P.armer = null; P.forcer = null; P.mapEdit = null; dessiner(); }
 
 // ---------- Actions ----------
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-a]");
   if (!b || b.disabled || !(app.contains(b) || feuilleEl.contains(b))) return;
   const a = b.dataset.a, id = b.dataset.id, f = P.feuille;
-  if (["basculer", "choix-cliente", "choix-presta", "recherche"].includes(a)) return;   // gérés par « change » / « input »
+  if (["basculer", "choix-cliente", "choix-presta", "recherche", "photo", "zone"].includes(a)) return;   // gérés par « change » / « input »
   if (a === "recharger") charger();
   else if (a === "deconnexion") { await API.deconnexion(); P.data = null; P.feuille = null; pile.length = 0; dessiner(); }
   else if (a === "reinit-demo") { API.reinitialiser(); charger(); }
@@ -555,7 +752,29 @@ document.addEventListener("click", async e => {
   else if (a === "vue") { P.vue = b.dataset.v; dessiner(); }
   else if (a === "decaler") { P.jour = ajouterJours(P.jour, +b.dataset.n); dessiner(); }
   else if (a === "aujourdhui") { P.jour = aujourdhui(); dessiner(); }
-  else if (a === "mois") { P.mois = b.dataset.m; dessiner(); }
+  else if (a === "periode") { P.periode = b.dataset.v; dessiner(); }
+  else if (a === "decaler-periode") { decalerPeriode(+b.dataset.n); dessiner(); }
+  else if (a === "accepter") await modifierRdv(f.id, { statut: "a_venir" }, "Demande acceptée ✓");
+  else if (a === "refuser") { if (!armé("refuser")) return armer("refuser"); P.armer = null; await modifierRdv(f.id, { statut: "annule" }, "Demande refusée"); }
+  else if (a === "editer-mapping") {
+    const r = rdvDe(f.id);
+    const avant = P.data.rdv.filter(x => x.cliente_id && x.cliente_id === r.cliente_id && x.id !== r.id && x.diametre).sort((x, y) => (x.debut < y.debut ? 1 : -1))[0];
+    P.mapEdit = { id: r.id, zones: zonesProposees(r).map(z => ({ ...z })), diametre: r.diametre || (avant ? avant.diametre : "") };
+    dessiner();
+  }
+  else if (a === "annuler-mapping") { P.mapEdit = null; dessiner(); }
+  else if (a === "zone-plus" || a === "zone-moins") {
+    const form = b.form; P.mapEdit.zones = lireZones(form); P.mapEdit.diametre = form.diametre.value;
+    if (a === "zone-plus") P.mapEdit.zones.push({ ...P.mapEdit.zones[P.mapEdit.zones.length - 1] });
+    else P.mapEdit.zones.pop();
+    dessiner();
+  }
+  else if (a === "suppr-niveau") {
+    try { await API.supprimer("fidelite", id); P.data.fidelite = P.data.fidelite.filter(x => String(x.id) !== String(id)); toast("Niveau supprimé"); }
+    catch (err) { toast("Pas supprimé : " + err.message); }
+    dessiner();
+  }
+  else if (a === "retirer-photo") { f.photo = ""; majAvatarFormulaire(); }
   else if (a === "fermer") retour();
   else if (a === "ouvrir-rdv") ouvrir({ type: "rdv", id });
   else if (a === "ouvrir-cliente") ouvrir({ type: "cliente", id });
@@ -617,6 +836,11 @@ document.addEventListener("change", async e => {
   if (t.dataset.a === "basculer") {
     const champ = t.dataset.champ;
     await modifierRdv(f.id, { [champ]: t.checked, [champ + "_le"]: t.checked ? aujourdhui() : null }, t.checked ? "Paiement noté ✓" : "Paiement retiré");
+  } else if (t.dataset.a === "photo" && t.files && t.files[0]) {
+    try { f.photo = await reduirePhoto(t.files[0]); majAvatarFormulaire(); } catch (err) { toast(err.message); }
+  } else if (t.dataset.a === "zone") {
+    P.mapEdit.zones = lireZones(t.form);
+    t.form.querySelector("svg").outerHTML = dessinOeil(P.mapEdit.zones);
   } else if (t.dataset.maj) {
     await modifierRdv(f.id, { [t.dataset.maj]: t.value || (t.type === "date" ? null : "") }, "Enregistré");
   } else if (t.dataset.a === "choix-cliente") {
@@ -626,6 +850,17 @@ document.addEventListener("change", async e => {
     if (p) { fm.duree_min.value = p.duree_min; fm.prix.value = p.prix; fm.acompte.value = p.acompte ? Math.min(p.acompte_montant, p.prix) : 0; }
   }
 });
+
+// Met à jour la photo affichée dans le formulaire cliente, sans effacer ce qui est déjà tapé
+function majAvatarFormulaire() {
+  const f = P.feuille, c = f.id ? cliente(f.id) : CLIENTE_VIDE;
+  const form = feuilleEl.querySelector("form[data-f=cliente]");
+  const prenom = form.prenom.value, nom = form.nom.value;
+  form.querySelector(".avatar").outerHTML = avatar({ ...c, prenom, nom, photo: f.photo }, 72);
+  const retirer = form.querySelector("[data-a=retirer-photo]");
+  if (retirer) retirer.hidden = !f.photo;
+  else if (f.photo) form.querySelector("label.btn").insertAdjacentHTML("afterend", `<button type="button" class="lien" data-a="retirer-photo">Retirer</button>`);
+}
 
 document.addEventListener("input", e => {
   if (e.target.dataset.a === "recherche") { P.recherche = e.target.value; document.getElementById("liste-clientes").innerHTML = listeClientes(); }
@@ -654,12 +889,28 @@ document.addEventListener("submit", async e => {
   else if (type === "notes-cliente") essai(async () => remplacer("clientes", await API.modifier("clientes", f.id, { notes: v.notes })), "Notes enregistrées");
   else if (type === "cliente") {
     if (!v.prenom.trim()) return erreur("Indique au moins le prénom.");
-    const ligne = { prenom: v.prenom.trim(), nom: v.nom.trim(), tel: v.tel.replace(/[^0-9+]/g, ""), email: v.email.trim().toLowerCase() };
+    const accord = !!v.allergies_accord;
+    const ligne = { prenom: v.prenom.trim(), nom: v.nom.trim(), tel: v.tel.replace(/[^0-9+]/g, ""), email: v.email.trim().toLowerCase(),
+      instagram: v.instagram.trim().replace(/^@/, ""), anniversaire: v.anniversaire || null, boisson: v.boisson.trim(), aime: v.aime.trim(),
+      allergies: accord ? v.allergies.trim() : "", allergies_accord: accord, parrain_id: v.parrain_id || null };
+    if (!accord && v.allergies.trim()) return erreur("Pour noter des allergies, coche l'accord de la cliente (RGPD).");
+    if (f.photo !== undefined) ligne.photo = f.photo;
     essai(async () => {
       if (f.id) remplacer("clientes", await API.modifier("clientes", f.id, ligne));
       else { const c = await API.ajouter("clientes", { ...ligne, notes: v.notes || "" }); remplacer("clientes", c); pile.length = 0; P.feuille = { type: "cliente", id: c.id }; return; }
       P.feuille = pile.pop() || null;
-    }, "Cliente enregistrée");
+    }, "Fiche enregistrée");
+  }
+  else if (type === "mapping") {
+    const zones = lireZones(form), diametre = v.diametre.trim();
+    essai(async () => { remplacer("rdv", await API.modifier("rdv", f.id, { mapping: zones, diametre })); P.mapEdit = null; }, "Schéma enregistré");
+  }
+  else if (type === "niveau") {
+    const n = Math.round(+v.poses_min);
+    if (!v.nom.trim()) return erreur("Indique le nom du niveau.");
+    if (v.poses_min === "" || !(n >= 0)) return erreur("Indique le nombre de poses.");
+    if (P.data.fidelite.some(x => x.poses_min === n)) return erreur("Un niveau existe déjà pour ce nombre de poses.");
+    essai(async () => remplacer("fidelite", await API.ajouter("fidelite", { nom: v.nom.trim(), poses_min: n, avantage: v.avantage.trim() })), "Niveau ajouté");
   }
   else if (type === "presta") {
     const ligne = { nom: v.nom.trim(), description: v.description.trim(), prix: +v.prix, duree_min: Math.round(+v.duree_min),
