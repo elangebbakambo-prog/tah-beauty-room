@@ -13,7 +13,7 @@ window.donneesDemo = function () {
   };
   let n = 0;
   const presta = [
-    { id: 1, nom: "Pose cil à cil", description: "Un cil synthétique posé sur chaque cil naturel, effet naturel.", prix: 55, duree_min: 120, acompte: true, acompte_montant: 15, actif: true, ordre: 1 },
+    { id: 1, nom: "Pose cil à cil", description: "Un cil synthétique posé sur chaque cil naturel, effet naturel.", prix: 55, duree_min: 120, acompte: true, acompte_montant: 15, actif: true, ordre: 1, photo: "" },
     { id: 2, nom: "Pose volume russe", description: "Des bouquets de cils très fins, effet plus fourni.", prix: 75, duree_min: 150, acompte: true, acompte_montant: 20, actif: true, ordre: 2 },
     { id: 3, nom: "Remplissage (moins de 3 sem.)", description: "", prix: 40, duree_min: 75, acompte: false, acompte_montant: 0, actif: true, ordre: 3 },
     { id: 4, nom: "Rehaussement de cils", description: "Courbe et teinte vos cils naturels, tenue 6 à 8 semaines.", prix: 45, duree_min: 60, acompte: true, acompte_montant: 10, actif: true, ordre: 4 },
@@ -50,11 +50,18 @@ window.donneesDemo = function () {
       delai_acompte_heures: 48,
       regle_annulation: "L'acompte est conservé en cas d'annulation moins de 48 h avant le rendez-vous.",
       adresse: "12 rue des Exemples, 33700 Mérignac", infos_acces: "Interphone « TAH », 2e étage. Stationnement gratuit dans la rue.",
+      mentions: "TAH Beauty Room · [Prénom Nom], micro-entreprise · SIRET [à compléter] · contact : [e-mail du salon]",
       pas_minutes: 30, battement_minutes: 15, delai_min_heures: 12, horizon_jours: 60
     },
     prestations: presta,
     horaires: [1, 2, 3, 4, 5].map(j => ({ id: j, jour: j, debut: "09:30:00", fin: "19:30:00" })).concat([{ id: 6, jour: 6, debut: "09:30:00", fin: "16:00:00" }]),
     fermetures: [],
+    ouvertures: [],
+    avis: [
+      { id: 1, prenom: "Camille D.", note: 5, texte: "Pose magnifique et très naturelle, je recommande les yeux fermés !", le: ajouterJours(auj, -20), visible: true },
+      { id: 2, prenom: "Inès B.", note: 5, texte: "Moment super doux, on se sent comme à la maison.", le: ajouterJours(auj, -9), visible: true },
+      { id: 3, prenom: "Sarah P.", note: 4, texte: "Très pro, tenue parfaite trois semaines.", le: ajouterJours(auj, -2), visible: true }
+    ],
     fidelite: [{ id: 1, poses_min: 0, nom: "Niveau 1", avantage: "" }, { id: 2, poses_min: 3, nom: "Niveau 2", avantage: "-5 € sur le remplissage" }, { id: 3, poses_min: 8, nom: "Niveau 3", avantage: "Un rehaussement offert" }],
     clientes, rdv
   };

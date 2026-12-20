@@ -246,3 +246,69 @@ test("Réglages : ajouter un niveau de fidélité", async ({ page }) => {
   await form.getByRole("button", { name: "Ajouter" }).click();
   await expect(page.getByText("Dès 15 poses")).toBeVisible();
 });
+
+test("Vitrine : avis clients en étoiles et page « vos données »", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Avis clients" })).toBeVisible();
+  await expect(page.locator(".avis")).toHaveCount(3);
+  await expect(page.getByText("4,7 · 3 avis")).toBeVisible();
+  await page.getByRole("button", { name: "Mentions légales & vos données" }).click();
+  await expect(page.getByText("Vos droits")).toBeVisible();
+  await expect(page.getByText("SIRET")).toBeVisible();
+  await page.getByRole("button", { name: "Retour", exact: true }).click();
+  await expect(page.getByText("bienvenue chez moi")).toBeVisible();
+});
+
+test("Agenda : un créneau bloqué n'est plus réservable, un créneau ouvert en plus l'est", async ({ page }) => {
+  await connexion(page);
+  // Le dimanche de la semaine prochaine (fermé d'habitude), à l'heure de Paris
+  const dim = await page.evaluate(() => ajouterJours(lundiDe(aujourdhui()), 13));
+  await onglet(page, "Agenda");
+  await page.getByRole("button", { name: "Ouvrir un créneau" }).click();
+  await page.locator(".feuille").getByLabel("Jour").fill(dim);
+  await page.locator(".feuille").getByLabel("De", { exact: true }).fill("10:00");
+  await page.locator(".feuille").getByLabel("À", { exact: true }).fill("11:00");
+  await page.locator(".feuille").getByRole("button", { name: "Ouvrir", exact: true }).click();
+  await expect(page.getByText("Ouvert en plus")).toBeVisible();
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Réserver un rendez-vous" }).click();
+  await page.getByRole("button", { name: /Dépose/ }).click();
+  await expect(page.getByText("Recherche des créneaux…")).toHaveCount(0);
+  await page.getByRole("button", { name: "Semaine suivante", exact: true }).click();
+  await expect(page.getByText("Recherche des créneaux…")).toHaveCount(0);
+  await expect(page.locator(`.jour[data-j="${dim}"]`)).toBeEnabled();
+  await page.locator(`.jour[data-j="${dim}"]`).click();
+  await expect(page.locator(".heure")).toHaveText(["10h00", "10h30"]);
+
+  // On bloque 10h-10h30 : il ne reste que 10h30
+  await page.goto("/pro.html");
+  await onglet(page, "Agenda");
+  await page.getByRole("button", { name: "Bloquer un créneau" }).click();
+  await page.locator(".feuille").getByLabel("Jour").fill(dim);
+  await page.locator(".feuille").getByLabel("De", { exact: true }).fill("10:00");
+  await page.locator(".feuille").getByLabel("À", { exact: true }).fill("10:30");
+  await page.locator(".feuille").getByRole("button", { name: "Bloquer", exact: true }).click();
+  await expect(page.locator(".bloc-ferme")).toBeVisible();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Réserver un rendez-vous" }).click();
+  await page.getByRole("button", { name: /Dépose/ }).click();
+  await expect(page.getByText("Recherche des créneaux…")).toHaveCount(0);
+  await page.getByRole("button", { name: "Semaine suivante", exact: true }).click();
+  await expect(page.getByText("Recherche des créneaux…")).toHaveCount(0);
+  await page.locator(`.jour[data-j="${dim}"]`).click();
+  await expect(page.locator(".heure")).toHaveText(["10h30"]);
+});
+
+test("Réglages : ajouter un avis puis le masquer", async ({ page }) => {
+  await connexion(page);
+  await onglet(page, "Réglages");
+  await page.getByText("Avis clients", { exact: true }).click();
+  const form = page.locator("form[data-f=avis]");
+  await form.getByLabel("Prénom").fill("Nora D.");
+  await form.getByLabel("Avis").fill("Trop contente du résultat !");
+  await form.getByRole("button", { name: "Ajouter" }).click();
+  await expect(page.getByText("Trop contente du résultat !")).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByText("· 4 avis")).toBeVisible();
+});

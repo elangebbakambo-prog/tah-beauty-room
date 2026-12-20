@@ -29,3 +29,7 @@ select * from (values
   (3, 'Niveau 2', '-5 € sur le remplissage'),
   (8, 'Niveau 3', 'Un rehaussement offert')
 ) v where not exists (select 1 from fidelite);
+
+insert into avis (prenom, note, texte, le)
+select * from (values ('Camille D.', 5, 'Pose magnifique et très naturelle, je recommande !', current_date - 20)) v
+where not exists (select 1 from avis);

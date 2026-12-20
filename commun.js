@@ -107,10 +107,15 @@ function calculerCreneaux(db, prestationId, du, au) {
   const dur = d.duree_min * 60000, pause = r.battement_minutes * 60000, pas = r.pas_minutes * 60000;
   const tot = Date.now() + r.delai_min_heures * 3600000;
   const out = new Set();
+  const plages = [];
   for (let j = du; j <= limite; j = ajouterJours(j, 1)) {
-    for (const h of db.horaires.filter(h => h.jour === jourSemaine(j))) {
-      const fin = dateParis(j, h.fin.slice(0, 5)).getTime();
-      for (let s = dateParis(j, h.debut.slice(0, 5)).getTime(); s + dur <= fin; s += pas) {
+    for (const h of db.horaires.filter(h => h.jour === jourSemaine(j))) plages.push([dateParis(j, h.debut.slice(0, 5)).getTime(), dateParis(j, h.fin.slice(0, 5)).getTime()]);
+  }
+  // Créneaux ouverts en plus depuis l'agenda
+  (db.ouvertures || []).filter(o => ymd(o.debut) >= du && ymd(o.debut) <= limite).forEach(o => plages.push([+new Date(o.debut), +new Date(o.fin)]));
+  {
+    for (const [debutPlage, fin] of plages) {
+      for (let s = debutPlage; s + dur <= fin; s += pas) {
         const e = s + dur;
         if (s < tot) continue;
         if (db.fermetures.some(f => new Date(f.debut) < e && new Date(f.fin) > s)) continue;
@@ -203,11 +208,12 @@ function apiSupabase() {
       garder(null);
     },
     async toutCharger() {
-      const [reglages, prestations, horaires, fermetures, clientes, rdv, fidelite] = await Promise.all([
+      const [reglages, prestations, horaires, fermetures, clientes, rdv, fidelite, ouvertures, avis] = await Promise.all([
         rest("reglages?select=*"), tout("prestations", "ordre,id"), tout("horaires", "jour,debut"),
-        tout("fermetures", "debut"), tout("clientes", "prenom,nom"), tout("rdv", "debut"), tout("fidelite", "poses_min")
+        tout("fermetures", "debut"), tout("clientes", "prenom,nom"), tout("rdv", "debut"), tout("fidelite", "poses_min"),
+        tout("ouvertures", "debut"), tout("avis", "le.desc,id.desc")
       ]);
-      return { reglages: reglages[0] || null, prestations, horaires, fermetures, clientes, rdv, fidelite };
+      return { reglages: reglages[0] || null, prestations, horaires, fermetures, clientes, rdv, fidelite, ouvertures, avis };
     },
     ajouter: async (table, ligne) => (await rest(table, { methode: "POST", corps: ligne, entetes: { Prefer: "return=representation" } }))[0],
     modifier: async (table, id, modif) => (await rest(`${table}?id=eq.${encodeURIComponent(id)}`, { methode: "PATCH", corps: modif, entetes: { Prefer: "return=representation" } }))[0],
@@ -224,7 +230,7 @@ function apiDemo() {
   const charger = () => {
     if (db) return db;
     try { db = JSON.parse(localStorage.getItem(CLE) || "null"); } catch (e) {}
-    if (!db || !db.fidelite) { db = window.donneesDemo(); sauver(); }   // anciennes données de démo : on repart de zéro
+    if (!db || !db.fidelite || !db.avis) { db = window.donneesDemo(); sauver(); }   // anciennes données de démo : on repart de zéro
     return db;
   };
   const sauver = () => { try { localStorage.setItem(CLE, JSON.stringify(db)); } catch (e) {} };
@@ -242,9 +248,10 @@ function apiDemo() {
       await attendre();
       const d = charger(), r = d.reglages;
       return {
-        salon: r.nom_salon, accueil: r.accueil, conseils: r.conseils, annulation: r.regle_annulation, prenom_pro: r.prenom_pro, code_email: true,
+        salon: r.nom_salon, accueil: r.accueil, conseils: r.conseils, annulation: r.regle_annulation, prenom_pro: r.prenom_pro, code_email: true, mentions: r.mentions || "",
+        avis: d.avis.filter(a => a.visible).sort((a, b) => (a.le < b.le ? 1 : -1)).slice(0, 20).map(({ prenom, note, texte, le }) => ({ prenom, note, texte, le })),
         prestations: d.prestations.filter(p => p.actif).sort((a, b) => a.ordre - b.ordre || a.id - b.id)
-          .map(p => ({ id: p.id, nom: p.nom, description: p.description, prix: p.prix, duree_min: p.duree_min, acompte: p.acompte ? Math.min(p.acompte_montant, p.prix) : 0 }))
+          .map(p => ({ id: p.id, nom: p.nom, description: p.description, prix: p.prix, duree_min: p.duree_min, photo: p.photo || "", acompte: p.acompte ? Math.min(p.acompte_montant, p.prix) : 0 }))
       };
     },
     async creneaux(prestationId, du, au) { await attendre(); return calculerCreneaux(charger(), prestationId, du, au); },
@@ -300,6 +307,29 @@ function apiDemo() {
     },
     reinitialiser() { db = null; try { localStorage.removeItem(CLE); } catch (e) {} }
   };
+}
+
+// ---------- Étoiles des avis ----------
+const etoiles = n => `<span class="etoiles" role="img" aria-label="${n} sur 5">${"★".repeat(n)}<span>${"★".repeat(5 - n)}</span></span>`;
+
+// ---------- Photos : réduites et compressées sur le téléphone avant l'envoi ----------
+function reduireImage(fichier, largeur, hauteur) {
+  return new Promise((ok, ko) => {
+    const img = new Image(), url = URL.createObjectURL(fichier);
+    img.onload = () => {
+      // Recadrage au centre au format voulu, puis réduction
+      const ratio = largeur / hauteur;
+      let sw = img.width, sh = img.width / ratio;
+      if (sh > img.height) { sh = img.height; sw = sh * ratio; }
+      const k = Math.min(1, largeur / sw);
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
+      cv.getContext("2d").drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url); ok(cv.toDataURL("image/jpeg", 0.78));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); ko(new Error("Image illisible")); };
+    img.src = url;
+  });
 }
 
 // ---------- Dessins (icônes) ----------

@@ -90,11 +90,15 @@ function ongletAgenda() {
   const blocs = jours.map(j => {
     const liste = trier(d.rdv.filter(r => ymd(r.debut) === j));
     const ferme = d.fermetures.filter(f => ymd(f.debut) <= j && ymd(new Date(+new Date(f.fin) - 1)) >= j);
-    const ouvert = d.horaires.some(h => h.jour === jourSemaine(j));
-    if (P.vue === "semaine" && !liste.length && !ferme.length) return "";
+    const ouvertures = (d.ouvertures || []).filter(o => ymd(o.debut) === j);
+    const ouvert = d.horaires.some(h => h.jour === jourSemaine(j)) || ouvertures.length > 0;
+    if (P.vue === "semaine" && !liste.length && !ferme.length && !ouvertures.length) return "";
     const actifs = liste.filter(r => r.statut !== "annule");
     return `${P.vue === "semaine" ? `<div class="jour-titre">${jourLong(j)}</div>` : ""}
-      ${ferme.map(f => `<div class="carte doux">Fermé${f.motif ? " · " + esc(f.motif) : ""} (${heure(f.debut)} – ${heure(f.fin)})</div>`).join("")}
+      ${ferme.map(f => `<div class="carte entre bloc-ferme"><span>Bloqué${f.motif ? " · " + esc(f.motif) : ""} <span class="doux">${heure(f.debut)} – ${heure(f.fin)}</span></span>
+        <button class="lien" data-a="suppr-fermeture" data-id="${esc(f.id)}">Rouvrir</button></div>`).join("")}
+      ${ouvertures.map(o => `<div class="carte entre bloc-ouvert"><span>Ouvert en plus <span class="doux">${heure(o.debut)} – ${heure(o.fin)}</span></span>
+        <button class="lien" data-a="suppr-ouverture" data-id="${esc(o.id)}">Retirer</button></div>`).join("")}
       ${liste.map(r => carteRdv(r)).join("")}
       ${P.vue === "jour" && !liste.length ? `<p class="vide">${ouvert ? "Aucun rendez-vous ce jour-là." : "Jour de fermeture."}</p>` : ""}
       ${P.vue === "jour" && actifs.length ? `<p class="doux centre">${actifs.length} RDV · ${euros(actifs.reduce((s, r) => s + +r.prix, 0))}</p>` : ""}`;
@@ -113,6 +117,11 @@ function ongletAgenda() {
       <button class="icone" data-a="decaler" data-n="${P.vue === "jour" ? 1 : 7}" aria-label="Suivant">${ICONES.suivant}</button>
     </div>
     ${blocs || `<p class="vide">Aucun rendez-vous cette semaine.</p>`}
+    <div class="ligne">
+      <button class="btn clair petit" data-a="bloquer" style="flex:1">Bloquer un créneau</button>
+      <button class="btn clair petit" data-a="ouvrir-creneau" style="flex:1">Ouvrir un créneau</button>
+    </div>
+    <p class="doux petit">Bloquer : plus de réservation en ligne sur ce moment. Ouvrir : un créneau réservable en plus de tes horaires.</p>
   </div>`;
 }
 
@@ -232,6 +241,22 @@ function carteMapping(r) {
 // Relit les zones saisies (avant d'ajouter/retirer une zone, ou d'enregistrer)
 function lireZones(form) {
   return P.mapEdit.zones.map((z, i) => ({ l: +String(form["l" + i].value).replace(",", ".") || z.l, c: form["c" + i].value }));
+}
+
+// ---------- Bloquer ou ouvrir un créneau ----------
+function feuilleFormCreneau(f) {
+  const bloquer = f.mode === "bloquer";
+  return `${entete(fermer)}
+  <form class="pile" data-f="creneau" novalidate>
+    <h1>${bloquer ? "Bloquer un créneau" : "Ouvrir un créneau"}</h1>
+    <p class="doux">${bloquer ? "Les clientes ne pourront pas réserver sur ce moment (tu peux toujours y ajouter un RDV toi-même)." : "Ce moment devient réservable en ligne, même en dehors de tes horaires habituels."}</p>
+    <label class="champ">Jour<input name="jour" type="date" value="${esc(f.jour)}" required></label>
+    <div class="deux"><label class="champ">De<input name="de" type="time" step="300" value="${bloquer ? "" : "10:00"}" ${bloquer ? "" : "required"}></label>
+      <label class="champ">À<input name="a" type="time" step="300" value="${bloquer ? "" : "12:00"}" ${bloquer ? "" : "required"}></label></div>
+    ${bloquer ? `<p class="doux petit">Sans heures = toute la journée.</p><label class="champ">Motif (pour toi)<input name="motif" placeholder="Rendez-vous perso…"></label>` : ""}
+    <div class="zone-err"></div>
+    <button class="btn large" type="submit">${bloquer ? "Bloquer" : "Ouvrir"}</button>
+  </form>`;
 }
 
 // ---------- Formulaire rendez-vous (nouveau ou modifier) ----------
@@ -593,6 +618,25 @@ function ongletReglages() {
       </div>
     </details>
 
+    <details class="reglage" ${P.ouvert === "avis" ? "open" : ""} data-section="avis"><summary>Avis clients</summary>
+      <div class="pile">
+        <p class="doux">Affichés sur ta page de réservation. Recopie ici les gentils messages reçus (avec l'accord de la cliente).</p>
+        <div class="liste">${(d.avis || []).map(x => `<div style="align-items:flex-start">
+          <span>${etoiles(x.note)} <strong>${esc(x.prenom)}</strong>${x.visible ? "" : ' <span class="pastille annule">Masqué</span>'}<br><span class="doux">${esc(x.texte)}</span></span>
+          <span class="pile" style="gap:0;align-items:flex-end"><button class="lien" data-a="avis-visible" data-id="${esc(x.id)}">${x.visible ? "Masquer" : "Afficher"}</button>
+          <button class="lien" data-a="suppr-avis" data-id="${esc(x.id)}">Supprimer</button></span></div>`).join("") || '<p class="doux" style="padding:12px 14px">Pas encore d\'avis.</p>'}</div>
+        <form class="pile" data-f="avis">
+          <span class="etiquette">Ajouter un avis</span>
+          <div class="deux"><label class="champ">Prénom<input name="prenom" placeholder="Camille D." required></label>
+            <label class="champ">Note<select name="note">${options([5, 4, 3, 2, 1].map(n => [n, "★".repeat(n)]), 5)}</select></label></div>
+          <label class="champ">Avis<textarea name="texte" placeholder="Ce qu'elle a dit…"></textarea></label>
+          <label class="champ">Date<input name="le" type="date" value="${aujourdhui()}"></label>
+          <div class="zone-err"></div>
+          <button class="btn petit" type="submit">Ajouter</button>
+        </form>
+      </div>
+    </details>
+
     <details class="reglage" ${P.ouvert === "prestations" ? "open" : ""} data-section="prestations"><summary>Prestations</summary>
       <div class="pile">
         <div class="liste">${d.prestations.sort((a, b) => a.ordre - b.ordre || a.id - b.id).map(p => `<button data-a="modifier-presta" data-id="${esc(p.id)}">
@@ -651,6 +695,7 @@ function ongletReglages() {
       <form class="pile" data-f="reglages">
         ${zone("accueil", "Texte d'accueil")}
         ${zone("conseils", "Conseils avant rendez-vous (un par ligne)")}
+        ${zone("mentions", "Mentions légales (ton nom, statut, SIRET, contact)", "Prénom Nom, micro-entreprise, SIRET …, contact : …")}
         <div class="deux">${ch("pas_minutes", "Un créneau toutes les (min)", "number", 'min="5" max="120"')}${ch("battement_minutes", "Pause entre 2 RDV (min)", "number", 'min="0" max="120"')}</div>
         <div class="deux">${ch("delai_min_heures", "Réserver au moins (h) avant", "number", 'min="0"')}${ch("horizon_jours", "Au plus (jours) à l'avance", "number", 'min="1" max="365"')}</div>
         <button class="btn petit" type="submit">Enregistrer</button>
@@ -683,6 +728,7 @@ function feuilleFormPresta(f) {
     <h1>${f.id ? "Modifier la prestation" : "Nouvelle prestation"}</h1>
     <label class="champ">Nom<input name="nom" value="${esc(p.nom)}" required></label>
     <label class="champ">Description (facultatif)<textarea name="description">${esc(p.description)}</textarea></label>
+    <div class="pile photo-zone" style="gap:8px">${photoPrestaHtml(f.photo !== undefined ? f.photo : p.photo || "")}</div>
     <div class="deux"><label class="champ">Prix (€)<input name="prix" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.prix)}" required></label>
       <label class="champ">Durée (min)<input name="duree_min" type="number" min="5" step="5" inputmode="numeric" value="${esc(p.duree_min)}" required></label></div>
     <label class="interrupteur carte"><span>Demander un acompte</span><input type="checkbox" name="acompte" ${p.acompte ? "checked" : ""}></label>
@@ -725,6 +771,7 @@ function dessiner() {
   else if (f && f.type === "cliente" && cliente(f.id)) html = feuilleCliente(cliente(f.id));
   else if (f && f.type === "form-cliente") html = feuilleFormCliente(f);
   else if (f && f.type === "form-presta") html = feuilleFormPresta(f);
+  else if (f && f.type === "form-creneau") html = feuilleFormCreneau(f);
   else P.feuille = null;
   const avant = feuilleEl.hidden ? null : feuilleEl.scrollTop;
   feuilleEl.innerHTML = html ? `<div>${html}</div>` : "";
@@ -744,7 +791,7 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("[data-a]");
   if (!b || b.disabled || !(app.contains(b) || feuilleEl.contains(b))) return;
   const a = b.dataset.a, id = b.dataset.id, f = P.feuille;
-  if (["basculer", "choix-cliente", "choix-presta", "recherche", "photo", "zone"].includes(a)) return;   // gérés par « change » / « input »
+  if (["basculer", "choix-cliente", "choix-presta", "recherche", "photo", "photo-presta", "zone"].includes(a)) return;   // gérés par « change » / « input »
   if (a === "recharger") charger();
   else if (a === "deconnexion") { await API.deconnexion(); P.data = null; P.feuille = null; pile.length = 0; dessiner(); }
   else if (a === "reinit-demo") { API.reinitialiser(); charger(); }
@@ -813,8 +860,15 @@ document.addEventListener("click", async e => {
       P.armer = null; toast("Prestation supprimée"); retour();
     } catch (err) { toast("Pas supprimée : " + err.message); }
   }
-  else if (a === "suppr-horaire" || a === "suppr-fermeture") {
-    const table = a === "suppr-horaire" ? "horaires" : "fermetures";
+  else if (a === "bloquer" || a === "ouvrir-creneau") ouvrir({ type: "form-creneau", mode: a === "bloquer" ? "bloquer" : "ouvrir", jour: P.jour < aujourdhui() ? aujourdhui() : P.jour });
+  else if (a === "avis-visible") {
+    const x = P.data.avis.find(y => String(y.id) === id);
+    try { remplacer("avis", await API.modifier("avis", id, { visible: !x.visible })); toast(x.visible ? "Avis masqué" : "Avis affiché"); } catch (err) { toast("Pas enregistré : " + err.message); }
+    dessiner();
+  }
+  else if (a === "retirer-photo-presta") { f.photo = ""; majPhotoPresta(); }
+  else if (a === "suppr-horaire" || a === "suppr-fermeture" || a === "suppr-ouverture" || a === "suppr-avis") {
+    const table = { "suppr-horaire": "horaires", "suppr-fermeture": "fermetures", "suppr-ouverture": "ouvertures", "suppr-avis": "avis" }[a];
     try { await API.supprimer(table, id); P.data[table] = P.data[table].filter(x => String(x.id) !== String(id)); toast("Supprimé"); }
     catch (err) { toast("Pas supprimé : " + err.message); }
     dessiner();
@@ -838,6 +892,8 @@ document.addEventListener("change", async e => {
     await modifierRdv(f.id, { [champ]: t.checked, [champ + "_le"]: t.checked ? aujourdhui() : null }, t.checked ? "Paiement noté ✓" : "Paiement retiré");
   } else if (t.dataset.a === "photo" && t.files && t.files[0]) {
     try { f.photo = await reduirePhoto(t.files[0]); majAvatarFormulaire(); } catch (err) { toast(err.message); }
+  } else if (t.dataset.a === "photo-presta" && t.files && t.files[0]) {
+    try { f.photo = await reduireImage(t.files[0], 640, 480); majPhotoPresta(); } catch (err) { toast(err.message); }
   } else if (t.dataset.a === "zone") {
     P.mapEdit.zones = lireZones(t.form);
     t.form.querySelector("svg").outerHTML = dessinOeil(P.mapEdit.zones);
@@ -850,6 +906,14 @@ document.addEventListener("change", async e => {
     if (p) { fm.duree_min.value = p.duree_min; fm.prix.value = p.prix; fm.acompte.value = p.acompte ? Math.min(p.acompte_montant, p.prix) : 0; }
   }
 });
+
+function majPhotoPresta() {
+  const zone = feuilleEl.querySelector(".photo-zone");
+  zone.innerHTML = photoPrestaHtml(P.feuille.photo);
+}
+const photoPrestaHtml = photo => `${photo ? `<img src="${esc(photo)}" alt="" class="photo-presta grande">` : ""}
+  <div class="ligne"><label class="btn clair petit" style="cursor:pointer">${photo ? "Changer la photo" : "Ajouter une photo"}<input type="file" accept="image/*" data-a="photo-presta" hidden></label>
+  ${photo ? `<button type="button" class="lien" data-a="retirer-photo-presta">Retirer</button>` : ""}</div>`;
 
 // Met à jour la photo affichée dans le formulaire cliente, sans effacer ce qui est déjà tapé
 function majAvatarFormulaire() {
@@ -905,6 +969,26 @@ document.addEventListener("submit", async e => {
     const zones = lireZones(form), diametre = v.diametre.trim();
     essai(async () => { remplacer("rdv", await API.modifier("rdv", f.id, { mapping: zones, diametre })); P.mapEdit = null; }, "Schéma enregistré");
   }
+  else if (type === "creneau") {
+    if (!v.jour) return erreur("Indique le jour.");
+    if (f.mode === "ouvrir") {
+      if (!v.de || !v.a || v.a <= v.de) return erreur("L'heure de fin doit être après l'heure de début.");
+      const ligne = { debut: dateParis(v.jour, v.de).toISOString(), fin: dateParis(v.jour, v.a).toISOString() };
+      return essai(async () => { remplacer("ouvertures", await API.ajouter("ouvertures", ligne)); P.jour = v.jour; P.vue = "jour"; P.feuille = pile.pop() || null; }, "Créneau ouvert");
+    }
+    if ((v.de && !v.a) || (!v.de && v.a)) return erreur("Indique les deux heures, ou aucune pour toute la journée.");
+    if (v.de && v.a <= v.de) return erreur("L'heure de fin doit être après l'heure de début.");
+    const debut = dateParis(v.jour, v.de || "00:00"), fin = v.a ? dateParis(v.jour, v.a) : dateParis(ajouterJours(v.jour, 1), "00:00");
+    return essai(async () => {
+      remplacer("fermetures", await API.ajouter("fermetures", { debut: debut.toISOString(), fin: fin.toISOString(), motif: (v.motif || "").trim() }));
+      P.jour = v.jour; P.vue = "jour"; P.feuille = pile.pop() || null;
+    }, "Créneau bloqué");
+  }
+  else if (type === "avis") {
+    if (!v.prenom.trim()) return erreur("Indique le prénom de la cliente.");
+    const ligne = { prenom: v.prenom.trim(), note: +v.note, texte: v.texte.trim(), le: v.le || aujourdhui(), visible: true };
+    essai(async () => remplacer("avis", await API.ajouter("avis", ligne)), "Avis ajouté");
+  }
   else if (type === "niveau") {
     const n = Math.round(+v.poses_min);
     if (!v.nom.trim()) return erreur("Indique le nom du niveau.");
@@ -915,6 +999,7 @@ document.addEventListener("submit", async e => {
   else if (type === "presta") {
     const ligne = { nom: v.nom.trim(), description: v.description.trim(), prix: +v.prix, duree_min: Math.round(+v.duree_min),
       acompte: !!v.acompte, acompte_montant: +v.acompte_montant || 0, actif: !!v.actif, ordre: Math.round(+v.ordre) || 0 };
+    if (f.photo !== undefined) ligne.photo = f.photo;
     if (!ligne.nom) return erreur("Indique le nom de la prestation.");
     if (v.prix === "" || !(ligne.prix >= 0)) return erreur("Indique le prix.");
     if (!(ligne.duree_min >= 5)) return erreur("La durée doit faire au moins 5 minutes.");

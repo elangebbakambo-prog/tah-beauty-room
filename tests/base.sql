@@ -244,3 +244,37 @@ do $$ begin
 end $$;
 
 \echo 'Ajouts V1 : toutes les vérifications sont passées ✅'
+
+-- ---------- Points 6 à 9 ----------
+-- Un créneau ouvert en plus un dimanche (fermé d'habitude) devient réservable ; les avis sont publics, pas les masqués
+insert into ouvertures (debut, fin) select (mardi + 5 + time '10:00') at time zone 'Europe/Paris', (mardi + 5 + time '12:00') at time zone 'Europe/Paris' from t;
+insert into avis (prenom, note, texte, visible) values ('Cachée', 1, 'avis masqué', false);
+set role anon;
+do $$
+declare dim date := (select mardi from t) + 5;
+begin
+  if (select count(*) from creneaux((select p from t), dim, dim)) <> 3 then
+    raise exception 'ÉCHEC : 3 créneaux attendus dans l''ouverture du dimanche (10h, 10h30, 11h), trouvé %', (select count(*) from creneaux((select p from t), dim, dim));
+  end if;
+  if json_array_length(catalogue()->'avis') <> 1 then raise exception 'ÉCHEC : seuls les avis visibles sont publics'; end if;
+  if catalogue()::text like '%avis masqué%' then raise exception 'ÉCHEC : un avis masqué est public'; end if;
+end $$;
+do $$ begin
+  perform * from avis;
+  raise exception 'ÉCHEC : sans compte, on ne doit pas lire la table des avis';
+exception when insufficient_privilege then null; end $$;
+do $$ begin
+  perform envoyer_rappels();
+  raise exception 'ÉCHEC : sans compte, on ne doit pas lancer les rappels';
+exception when insufficient_privilege then null; end $$;
+reset role;
+
+-- Rappel : un RDV confirmé demain reçoit un seul rappel
+insert into rdv (cliente_id, prestation_nom, debut, fin, prix, statut)
+  select id, 'Dépose', now() + interval '24 hours', now() + interval '25 hours', 15, 'a_venir' from clientes where prenom = 'Camille';
+do $$ begin
+  if envoyer_rappels() <> 1 then raise exception 'ÉCHEC : un rappel attendu'; end if;
+  if envoyer_rappels() <> 0 then raise exception 'ÉCHEC : le rappel ne doit partir qu''une fois'; end if;
+end $$;
+
+\echo 'Points 6 à 9 : toutes les vérifications sont passées ✅'

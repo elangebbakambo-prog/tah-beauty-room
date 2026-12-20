@@ -6,11 +6,11 @@ HTML, CSS et JavaScript sans framework, avec Supabase (base de données + connex
 - **`index.html` : la page des clientes** (lien à mettre dans la bio Instagram). Elles choisissent une prestation, un créneau libre, laissent leurs coordonnées, confirment avec un **code reçu par e-mail**, et envoient une **demande**. La pro l'accepte ou la refuse ; la cliente reçoit alors un e-mail (avec l'adresse si c'est accepté). L'adresse n'est **jamais** affichée sur la page.
 - **`pro.html` : l'espace pro** (e-mail + mot de passe), installable sur l'écran d'accueil du téléphone :
   - **Accueil** : « Bonjour … », demandes à valider, RDV du jour, chiffre d'affaires de la semaine, clientes à venir avec leur niveau de fidélité.
-  - **Agenda** jour / semaine. Fiche de chaque RDV : acompte reçu, reste payé (date et moyen), statut payé / en attente / à venir, bouton « Prestation faite », note (courbure, longueur, colle…), messages SMS / WhatsApp tout prêts (confirmation avec l'adresse, rappel la veille), modifier, annuler.
+  - **Agenda** jour / semaine, avec **Bloquer un créneau** (plus de réservation en ligne sur ce moment) et **Ouvrir un créneau** (réservable en plus des horaires). Fiche de chaque RDV : acompte reçu, reste payé (date et moyen), statut payé / en attente / à venir, bouton « Prestation faite », note (courbure, longueur, colle…), messages SMS / WhatsApp tout prêts (confirmation avec l'adresse, rappel la veille), modifier, annuler.
   - **Schéma de la pose (mapping de l'œil)** sur chaque RDV : 5 zones par défaut (on en ajoute ou retire), longueur en mm et courbure par zone, diamètre. Le schéma de la pose précédente est proposé automatiquement.
   - **Chiffres** par semaine, mois ou année : chiffre d'affaires et nombre de poses honorées, encaissé (à la date de réception), en attente, à venir.
   - **Clientes** : recherche, fiche complète (photo, Instagram, anniversaire, boisson, ce qu'elle aime, allergies avec son accord, parrainage, niveau de fidélité, dernière pose avec son schéma, historique), suppression (RGPD).
-  - **Réglages** (sans développeur) : son prénom, l'e-mail où recevoir les demandes, niveaux de fidélité (nombre de poses → niveau + avantage), prestations, prix, durées, acompte oui/non et montant **par prestation**, horaires, fermetures et congés, texte de paiement de l'acompte, règle d'annulation, adresse privée, lien de réservation.
+  - **Réglages** (sans développeur) : son prénom, les avis clients affichés sur la vitrine (ajouter, masquer), les photos des prestations, les mentions légales, l'e-mail où recevoir les demandes, niveaux de fidélité (nombre de poses → niveau + avantage), prestations, prix, durées, acompte oui/non et montant **par prestation**, horaires, fermetures et congés, texte de paiement de l'acompte, règle d'annulation, adresse privée, lien de réservation.
 
 Tant que `config.js` est vide, l'appli tourne en **mode démo** : données inventées, gardées sur le téléphone. Pratique pour la montrer avant de brancher Supabase. En démo, n'importe quel e-mail et mot de passe ouvre l'espace pro.
 
@@ -45,6 +45,8 @@ Tant que cette étape n'est pas faite, l'appli marche quand même : les clientes
    on conflict (id) do update set brevo_cle = excluded.brevo_cle, expediteur_email = excluded.expediteur_email, expediteur_nom = excluded.expediteur_nom;
    ```
 5. Dans l'appli → **Réglages → Mon profil** : son prénom et l'e-mail où elle veut recevoir les nouvelles demandes.
+6. **Rappels de la veille** : Supabase → **Database → Extensions** → active **pg_cron**, puis recolle `supabase/schema.sql` dans le SQL Editor. Chaque heure, les clientes dont le RDV confirmé est le lendemain reçoivent un rappel (une seule fois).
+7. Dans **Réglages → Page de réservation**, remplis les **mentions légales** (nom, statut, SIRET, contact) : elles s'affichent sur la page « Mentions légales & vos données ».
 
 ### 2. GitHub Pages (la mise en ligne)
 
@@ -94,6 +96,5 @@ Sur GitHub, chaque push lance aussi la vérification de la base (`tests/base.sql
 
 ## Plus tard
 
-- Rappels automatiques par e-mail la veille.
-- Masquer ou ajouter un créneau directement depuis l'agenda, photos des prestations et avis clients sur la page vitrine, page de mentions légales.
+- Version 2 du cahier des charges : carte de fidélité dans le Wallet, messages anniversaire / créneau libéré, demande d'avis automatique, parrainage complet.
 - Paiement de l'acompte en ligne (Stripe).

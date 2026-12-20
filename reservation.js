@@ -36,7 +36,7 @@ async function chargerSemaine() {
 
 // ---------- Affichage ----------
 function entete() {
-  const retour = S.etape > 0 && S.etape < 5;
+  const retour = !S.mentions && S.etape > 0 && S.etape < 5;
   return `<header class="entete">
     ${retour ? `<button class="icone" data-a="retour" aria-label="Retour">${ICONES.retour}</button>` : `<span class="etape"></span>`}
     ${marque}
@@ -53,10 +53,23 @@ function accueil() {
     <h1>Extensions &amp; rehaussement de cils</h1>
     <p class="doux texte-pre">${esc(c.accueil)}</p>
     <button class="btn large" data-a="commencer">Réserver un rendez-vous</button>
+    ${avisBloc(c.avis || [])}
     ${conseils.length ? `<div class="carte pile" style="text-align:left">
       <h3>Avant votre rendez-vous</h3>
       ${conseils.map(t => `<div class="conseil">${fleur("#7a4a2f")}<span>${esc(t)}</span></div>`).join("")}
     </div>` : ""}
+  </div>`;
+}
+
+// Encadré « Avis clients » : moyenne + les derniers avis
+function avisBloc(avis) {
+  if (!avis.length) return "";
+  const moyenne = avis.reduce((t, a) => t + a.note, 0) / avis.length;
+  const montres = S.tousAvis ? avis : avis.slice(0, 3);
+  return `<div class="carte pile" style="text-align:left">
+    <div class="entre"><h3>Avis clients</h3><span>${etoiles(Math.round(moyenne))} <span class="doux petit">${moyenne.toFixed(1).replace(".", ",")} · ${avis.length} avis</span></span></div>
+    ${montres.map(a => `<div class="avis">${etoiles(a.note)}<p>${esc(a.texte)}</p><span class="doux petit">${esc(a.prenom)}</span></div>`).join("")}
+    ${avis.length > 3 && !S.tousAvis ? `<button class="lien" data-a="tous-avis" style="align-self:flex-start">Voir les ${avis.length} avis</button>` : ""}
   </div>`;
 }
 
@@ -68,7 +81,8 @@ function prestations() {
     <div class="script">choisissez</div>
     <h1>Votre prestation</h1>
     ${liste.length ? liste.map(p => `
-      <button class="choix ${S.presta && S.presta.id === p.id ? "actif" : ""}" data-a="presta" data-id="${esc(p.id)}">
+      <button class="choix ${S.presta && S.presta.id === p.id ? "actif" : ""} ${p.photo ? "avec-photo" : ""}" data-a="presta" data-id="${esc(p.id)}">
+        ${p.photo ? `<img src="${esc(p.photo)}" alt="" class="photo-presta">` : ""}
         <span><strong>${esc(p.nom)}</strong>
           <span class="doux">${duree(p.duree_min)} · ${acompteTexte(p)}</span>
           ${p.description ? `<span class="doux petit" style="display:block;margin-top:4px">${esc(p.description)}</span>` : ""}</span>
@@ -123,7 +137,7 @@ function coordonnees() {
     ${S.erreur ? `<div class="err" role="alert">${esc(S.erreur)}</div>` : ""}
     <button class="btn large" type="submit" ${S.envoi ? "disabled" : ""}>${S.envoi ? "Envoi…" : S.cat.code_email ? "Recevoir mon code" : "Envoyer ma demande"}</button>
     <p class="doux petit">Vos coordonnées servent uniquement à gérer vos rendez-vous. Elles ne sont jamais transmises à personne.
-      Pour les consulter ou les faire supprimer, il suffit de me le demander.</p>
+      Pour les consulter ou les faire supprimer, il suffit de me le demander. <button type="button" class="lien petit" data-a="mentions" style="padding:0">En savoir plus</button></p>
   </form>`;
 }
 
@@ -165,6 +179,23 @@ function confirmation() {
   </div>`;
 }
 
+function mentions() {
+  const c = S.cat;
+  return `<div class="pile">
+    <h1>Mentions légales &amp; vos données</h1>
+    ${c.mentions ? `<div class="carte texte-pre">${esc(c.mentions)}</div>` : ""}
+    <div class="carte pile" style="gap:8px;font-size:14px">
+      <h3>Vos données personnelles</h3>
+      <p><strong>Ce qui est collecté :</strong> prénom, nom, téléphone, e-mail et vos rendez-vous. Le jour du rendez-vous, des informations utiles à la prestation peuvent être notées (préférences, et, seulement avec votre accord, d'éventuelles allergies).</p>
+      <p><strong>Pourquoi :</strong> uniquement pour gérer vos rendez-vous et vous offrir un suivi personnalisé. Elles ne sont jamais vendues ni transmises à des tiers.</p>
+      <p><strong>Où :</strong> chez Supabase, dans un centre de données situé dans l'Union européenne. Le site est hébergé par GitHub Pages. Les e-mails passent par Brevo (France).</p>
+      <p><strong>Combien de temps :</strong> tant que vous êtes cliente, puis 3 ans après votre dernier rendez-vous au plus.</p>
+      <p><strong>Vos droits :</strong> vous pouvez consulter, corriger ou faire supprimer vos données à tout moment, sur simple demande par message. Vous pouvez aussi saisir la CNIL (cnil.fr).</p>
+    </div>
+    <button class="btn clair large" data-a="fermer-mentions">Retour</button>
+  </div>`;
+}
+
 function dessiner() {
   if (!S.cat) {
     app.innerHTML = entete() + (S.erreur
@@ -172,8 +203,9 @@ function dessiner() {
       : `<p class="vide">Chargement…</p>`);
     return;
   }
-  const corps = [accueil, prestations, creneaux, coordonnees, codeEmail, confirmation][S.etape]();
-  app.innerHTML = (DEMO_MODE ? `<div class="demo">Mode démo : les réservations restent sur ce téléphone</div>` : "") + entete() + corps;
+  const corps = S.mentions ? mentions() : [accueil, prestations, creneaux, coordonnees, codeEmail, confirmation][S.etape]();
+  const pied = `<footer class="pied"><button class="lien" data-a="mentions">Mentions légales &amp; vos données</button></footer>`;
+  app.innerHTML = (DEMO_MODE ? `<div class="demo">Mode démo : les réservations restent sur ce téléphone</div>` : "") + entete() + corps + (S.mentions ? "" : pied);
 }
 const aller = etape => { S.etape = etape; S.erreur = ""; dessiner(); window.scrollTo(0, 0); };
 
@@ -211,6 +243,9 @@ app.addEventListener("click", e => {
   else if (a === "vers-coord") aller(3);
   else if (a === "agenda") telechargerAgenda();
   else if (a === "renvoyer") envoyerCode();
+  else if (a === "tous-avis") { S.tousAvis = true; dessiner(); }
+  else if (a === "mentions") { S.mentions = true; dessiner(); window.scrollTo(0, 0); }
+  else if (a === "fermer-mentions") { S.mentions = false; dessiner(); }
 });
 
 app.addEventListener("input", e => {

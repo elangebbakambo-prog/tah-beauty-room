@@ -157,6 +157,25 @@ create table if not exists codes_email (
 );
 create index if not exists codes_email_email on codes_email (email, cree_le);
 
+-- Points 6 à 9 : créneaux ouverts en plus, photos et avis de la vitrine, mentions légales, rappels
+create table if not exists ouvertures (
+  id     bigint generated always as identity primary key,
+  debut  timestamptz not null,
+  fin    timestamptz not null,
+  check (fin > debut)
+);
+alter table prestations add column if not exists photo text not null default '';   -- photo compressée, montrée sur la vitrine
+create table if not exists avis (
+  id       bigint generated always as identity primary key,
+  prenom   text not null,                       -- prénom (ou prénom + initiale) de la cliente
+  note     int  not null check (note between 1 and 5),
+  texte    text not null default '',
+  le       date not null default current_date,
+  visible  boolean not null default true
+);
+alter table reglages add column if not exists mentions text not null default '';     -- mentions légales (nom, SIRET, contact)
+alter table rdv add column if not exists rappel_envoye boolean not null default false;
+
 -- Vrai si les e-mails sont configurés (clé Brevo + expéditeur) et que Supabase sait envoyer (pg_net)
 create or replace function envoi_actif() returns boolean
 language sql stable security definer set search_path = public as $$
@@ -185,16 +204,18 @@ alter table rdv         enable row level security;
 alter table fidelite    enable row level security;
 alter table envoi_cfg   enable row level security;
 alter table codes_email enable row level security;
+alter table ouvertures  enable row level security;
+alter table avis        enable row level security;
 
 -- Personne n'accède aux tables sans compte ; la table « pros » ne se modifie que dans Supabase
-revoke all on pros, reglages, prestations, horaires, fermetures, clientes, rdv, fidelite, envoi_cfg, codes_email from anon, authenticated;
-grant select, insert, update, delete on prestations, horaires, fermetures, clientes, rdv, fidelite to authenticated;
+revoke all on pros, reglages, prestations, horaires, fermetures, clientes, rdv, fidelite, envoi_cfg, codes_email, ouvertures, avis from anon, authenticated;
+grant select, insert, update, delete on prestations, horaires, fermetures, clientes, rdv, fidelite, ouvertures, avis to authenticated;
 grant select, update on reglages to authenticated;
 
 do $$
 declare t text;
 begin
-  foreach t in array array['reglages', 'prestations', 'horaires', 'fermetures', 'clientes', 'rdv', 'fidelite'] loop
+  foreach t in array array['reglages', 'prestations', 'horaires', 'fermetures', 'clientes', 'rdv', 'fidelite', 'ouvertures', 'avis'] loop
     execute format('drop policy if exists pro_seulement on %I', t);
     execute format('create policy pro_seulement on %I for all to authenticated using (est_pro()) with check (est_pro())', t);
   end loop;
@@ -213,10 +234,13 @@ language sql stable security definer set search_path = public as $$
     'conseils',   r.conseils,
     'annulation', r.regle_annulation,
     'prenom_pro', r.prenom_pro,
+    'mentions',   r.mentions,
     'code_email', envoi_actif(),
+    'avis', coalesce((select json_agg(json_build_object('prenom', a.prenom, 'note', a.note, 'texte', a.texte, 'le', a.le) order by a.le desc, a.id desc)
+                      from (select * from avis where visible order by le desc, id desc limit 20) a), '[]'::json),
     'prestations', coalesce((
       select json_agg(json_build_object(
-        'id', p.id, 'nom', p.nom, 'description', p.description, 'prix', p.prix, 'duree_min', p.duree_min,
+        'id', p.id, 'nom', p.nom, 'description', p.description, 'prix', p.prix, 'duree_min', p.duree_min, 'photo', p.photo,
         'acompte', case when p.acompte then least(p.acompte_montant, p.prix) else 0 end
       ) order by p.ordre, p.id)
       from prestations p where p.actif), '[]'::json)
@@ -247,6 +271,9 @@ begin
       select (j.j + h.debut) at time zone 'Europe/Paris' as pd,
              (j.j + h.fin)   at time zone 'Europe/Paris' as pf
       from jours j join horaires h on h.jour = extract(isodow from j.j)
+      union all   -- les créneaux ouverts en plus depuis l'agenda
+      select o.debut, o.fin from ouvertures o
+      where (o.debut at time zone 'Europe/Paris')::date between p_du and p_au
     ), candidats as (
       select s from plages p,
         generate_series(p.pd, p.pf - make_interval(mins => d.duree_min), make_interval(mins => r.pas_minutes)) s
@@ -416,9 +443,39 @@ end $$;
 drop trigger if exists rdv_email_statut on rdv;
 create trigger rdv_email_statut after update of statut on rdv for each row execute function rdv_email_statut();
 
+-- Rappel la veille : chaque heure, un e-mail aux clientes dont le RDV confirmé commence dans 20 à 28 h
+create or replace function envoyer_rappels() returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare r reglages; x record; n int := 0;
+begin
+  if not envoi_actif() then return 0; end if;
+  select * into r from reglages where id = 1;
+  for x in select v.*, c.prenom, c.email from rdv v join clientes c on c.id = v.cliente_id
+           where v.statut = 'a_venir' and not v.rappel_envoye and c.email <> ''
+             and v.debut between now() + interval '20 hours' and now() + interval '28 hours' loop
+    perform envoyer_email(x.email, 'Rappel : votre rendez-vous demain à ' || to_char(x.debut at time zone 'Europe/Paris', 'HH24"h"MI'),
+      'Bonjour ' || x.prenom || ' !' || chr(10) || chr(10) ||
+      'Petit rappel : je vous attends demain à ' || to_char(x.debut at time zone 'Europe/Paris', 'HH24"h"MI') ||
+      ' pour votre ' || lower(x.prestation_nom) || '.' || chr(10) ||
+      case when r.adresse <> '' then chr(10) || 'Adresse : ' || r.adresse || chr(10) || r.infos_acces || chr(10) else '' end ||
+      chr(10) || 'Pensez à venir sans maquillage sur les yeux. En cas d''empêchement, prévenez-moi au plus vite.' || chr(10) || chr(10) || r.nom_salon);
+    update rdv set rappel_envoye = true where id = x.id;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- Si pg_cron est activé (Database → Extensions), les rappels partent tout seuls chaque heure
+do $$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.unschedule('tah-rappels') where exists (select 1 from cron.job where jobname = 'tah-rappels');
+    perform cron.schedule('tah-rappels', '5 * * * *', 'select public.envoyer_rappels()');
+  end if;
+end $$;
+
 -- Les fonctions ne sont utilisables que par ceux qui en ont besoin
 revoke execute on function est_pro(), catalogue(), creneaux(bigint, date, date), envoi_actif(), envoyer_email(text, text, text),
-  demander_code(text), reserver(bigint, timestamptz, text, text, text, text, text), rdv_email_statut() from public;
+  demander_code(text), reserver(bigint, timestamptz, text, text, text, text, text), rdv_email_statut(), envoyer_rappels() from public;
 grant execute on function est_pro() to authenticated;
 grant execute on function catalogue(), creneaux(bigint, date, date), demander_code(text),
   reserver(bigint, timestamptz, text, text, text, text, text) to anon, authenticated;

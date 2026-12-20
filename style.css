@@ -171,3 +171,12 @@ details.reglage[open] { padding-bottom: 14px; }
 .zone { display: grid; grid-template-columns: 30px 1fr 1fr; gap: 8px; align-items: end; }
 .zone .num { width: 28px; height: 28px; border-radius: 50%; background: #f1cfc6; color: #8a2a20; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-bottom: 9px; }
 .onglets button { max-width: 104px; font-size: 10.5px; }
+.etoiles { color: #c99a2e; letter-spacing: 1px; }
+.etoiles span { color: #d9c9b1; }
+.avis { border-top: 1px solid #e8dccb; padding-top: 10px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.choix.avec-photo { display: grid; grid-template-columns: 72px 1fr auto; }
+.photo-presta { width: 72px; height: 54px; border-radius: 10px; object-fit: cover; }
+.photo-presta.grande { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 14px; }
+.bloc-ferme { background: #e4dbd0; }
+.bloc-ouvert { background: #e3eedd; }
+.pied { text-align: center; padding: 24px 0 8px; }
