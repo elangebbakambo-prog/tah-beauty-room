@@ -166,10 +166,10 @@ test("Réglages : une prestation modifiée apparaît sur la page de réservation
   await page.getByLabel("Prix (€)").fill("20");
   await page.getByLabel("Durée (min)").fill("30");
   await page.getByLabel("Demander un acompte").check();
-  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await page.locator(".feuille").getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.locator(".err")).toContainText("montant de l'acompte");
   await page.getByLabel("Montant de l'acompte (€)").fill("5");
-  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await page.locator(".feuille").getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByText("Teinture des cils")).toBeVisible();
 
   // Fermeture : une journée entière
