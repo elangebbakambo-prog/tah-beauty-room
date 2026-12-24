@@ -86,6 +86,7 @@ L'offre gratuite de Supabase ne fait pas de sauvegarde automatique. Dans **Régl
 | --- | --- |
 | `index.html`, `reservation.js` | La page de réservation des clientes |
 | `pro.html`, `pro.js` | L'espace pro |
+| `cadeau/` | La page cadeau pour lui offrir l'appli : boîte à ouvrir, mini-jeu, installation, création de ses comptes. Liée depuis nulle part |
 | `commun.js` | Dates (heure de Paris), montants, calcul des paiements, accès aux données (Supabase ou démo) |
 | `demo.js` | Les données du mode démo |
 | `style.css` | Le style. **Les couleurs de la marque sont en haut**, dans `:root` |

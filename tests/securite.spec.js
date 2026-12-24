@@ -43,7 +43,7 @@ test("Aucun script chargé depuis un autre site, ni écrit dans la page", () => 
 });
 
 test("Les pages ont leur politique de sécurité (CSP)", () => {
-  for (const page of ["index.html", "pro.html"]) {
+  for (const page of ["index.html", "pro.html", "cadeau/index.html"]) {
     const csp = (lire(path.join(ROOT, page)).match(/http-equiv="Content-Security-Policy" content="([^"]+)"/) || [])[1] || "";
     expect(csp, `${page} doit avoir une Content-Security-Policy`).toContain("script-src 'self'");
     expect(csp).toContain("object-src 'none'");

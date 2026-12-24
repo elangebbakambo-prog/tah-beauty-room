@@ -1,0 +1,76 @@
+/* Page cadeau. Les couleurs viennent de ../style.css */
+body { transition: background .5s; overflow-x: hidden; }
+body[data-scene="cadeau"] { background: var(--vert-fonce); color: var(--carte); }
+main { padding-bottom: calc(32px + env(safe-area-inset-bottom)); padding-top: env(safe-area-inset-top); }
+.scene { display: flex; flex-direction: column; gap: 16px; padding: 28px 0 12px; }
+.scene h1 { outline: none; text-wrap: balance; }
+.scene > .btn.large { margin-top: 4px; }
+.retour { align-self: flex-start; min-height: 44px; display: flex; align-items: center; margin: -14px 0 -10px; }
+
+/* ---------- 1. Le cadeau ---------- */
+#s-cadeau { min-height: 100svh; align-items: center; justify-content: center; gap: 0; text-align: center; padding: 20px 0; }
+#s-cadeau .script { font-size: 44px; color: var(--or); }
+#s-cadeau h1 { font-size: 56px; color: var(--carte); }
+#boite { width: min(74vw, 300px); padding: 0; margin: 26px 0 14px; background: none; border: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#boite svg { width: 100%; display: block; overflow: visible; }
+#boite:focus-visible, #table:focus-visible { outline: 3px solid var(--or); outline-offset: 6px; border-radius: 24px; }
+.bas, .couvercle { transform-box: view-box; transform-origin: 120px 218px; }
+#boite:not(.ouvert) .bas, #boite:not(.ouvert) .couvercle { animation: fremir 2.8s ease-in-out infinite; }
+@keyframes fremir { 0%, 62%, 100% { transform: rotate(0); } 68% { transform: rotate(-3deg); } 74% { transform: rotate(3deg); } 80% { transform: rotate(-2deg); } 86% { transform: rotate(1.5deg); } }
+#boite.ouvert .couvercle { animation: envol .9s cubic-bezier(.2,.7,.3,1) forwards; }
+@keyframes envol { 30% { transform: translateY(-46px) rotate(-5deg); opacity: 1; } 100% { transform: translate(70px, -230px) rotate(38deg); opacity: 0; } }
+#boite.ouvert .bas { animation: rebond .5s ease-out; }
+@keyframes rebond { 30% { transform: scale(1.06, .9); } 65% { transform: scale(.97, 1.04); } }
+.invite { font-weight: 600; font-size: 17px; }
+#s-cadeau .lien { color: var(--or); margin-top: 14px; min-height: 44px; }
+
+/* ---------- Pétales ---------- */
+#petales { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 20; }
+#petales i { position: absolute; width: 14px; height: 20px; border-radius: 60% 60% 50% 50%; animation: petale var(--d) cubic-bezier(.15,.6,.5,1) forwards; }
+@keyframes petale { 0% { transform: translate(0, 0) rotate(0) scale(.3); opacity: 1; } 35% { transform: translate(calc(var(--x) * .8), var(--y)) rotate(calc(var(--r) * .5)) scale(1); opacity: 1; } 100% { transform: translate(var(--x), calc(var(--y) + 75vh)) rotate(var(--r)) scale(1); opacity: 0; } }
+
+/* ---------- 2. Le jeu ---------- */
+#s-jeu { text-align: center; gap: 12px; }
+#table { position: relative; width: 100%; padding: 0; border: none; border-radius: 26px; overflow: hidden; background: #d3a07c; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+#oeil { display: block; width: 100%; }
+#avis { min-height: 38px; font-family: var(--script); font-size: 36px; line-height: 38px; color: var(--corail); }
+#avis.pop { animation: pop .35s ease-out; }
+@keyframes pop { from { transform: scale(.6); } 60% { transform: scale(1.12); } }
+#points { display: flex; justify-content: center; gap: 8px; padding: 4px 0; }
+#points i { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--brun); }
+#points i.bien { background: var(--brun); }
+#points i.parfait { background: var(--or); }
+#passer { align-self: center; min-height: 44px; }
+
+/* ---------- 3. L'appli ---------- */
+/* Elle s'ouvre en rond depuis la pupille */
+.scene.eclore { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: var(--fond); padding-left: max(18px, calc((100vw - 484px) / 2)); padding-right: max(18px, calc((100vw - 484px) / 2)); animation: eclore .9s cubic-bezier(.6,0,.3,1) both; }
+@keyframes eclore { from { clip-path: circle(0 at var(--cx) var(--cy)); } to { clip-path: circle(150vmax at var(--cx) var(--cy)); } }
+#s-appli { text-align: center; }
+.ecran { width: 62%; max-width: 250px; height: auto; align-self: center; border: 7px solid var(--brun-fonce); border-radius: 34px; box-shadow: 0 18px 36px rgba(74, 46, 31, .28); }
+.atouts, .coches, .etapes { list-style: none; margin: 0; padding: 0; text-align: left; }
+.atouts li { padding: 12px 0; border-top: 1px solid var(--bord); }
+.atouts b, .etapes b, .coches b { display: block; font-size: 16px; color: var(--brun-fonce); }
+
+/* ---------- 4. L'installer ---------- */
+.onglets-tel { display: flex; background: var(--carte); border-radius: 24px; padding: 4px; }
+.onglets-tel button { flex: 1; min-height: 44px; border: none; border-radius: 20px; background: none; font-weight: 600; }
+.onglets-tel button[aria-pressed="true"] { background: var(--brun); color: var(--carte); }
+.etapes { counter-reset: e; }
+.etapes li { counter-increment: e; position: relative; padding: 0 0 20px 50px; }
+.etapes li::before { content: counter(e); position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--brun); display: grid; place-items: center; font-family: var(--titre); font-size: 19px; color: var(--brun); }
+.etapes li:not(:last-child)::after { content: ""; position: absolute; left: 17px; top: 40px; bottom: 6px; border-left: 1.5px solid var(--bord); }
+
+/* ---------- 5. Ses comptes ---------- */
+.coches li { padding: 16px 0; border-top: 1px solid var(--bord); }
+.coches label { display: flex; gap: 14px; cursor: pointer; }
+.coches input { flex: none; width: 26px; height: 26px; margin: 0; accent-color: var(--vert); }
+.coches i { font-style: normal; font-weight: 700; }
+.coches .btn { margin: 12px 0 0 40px; min-height: 44px; }
+.coches li:has(input:checked) b { color: var(--vert); }
+.fin { padding-top: 12px; align-items: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  #boite:not(.ouvert) .bas, #boite:not(.ouvert) .couvercle, .scene.eclore, #avis.pop { animation: none; }
+  #petales { display: none; }
+}

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Page cadeau : aucun mot de passe, aucune clé, aucune adresse e-mail ici (le dépôt est public) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#213d22">
+<meta name="robots" content="noindex">
+<!-- L'aperçu du lien dans iMessage / WhatsApp -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="🎁 Un cadeau pour toi">
+<meta property="og:description" content="Touche pour l'ouvrir">
+<meta property="og:url" content="https://elangebbakambo-prog.github.io/tah-beauty-room/cadeau/">
+<meta property="og:image" content="https://elangebbakambo-prog.github.io/tah-beauty-room/cadeau/apercu-lien.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<!-- Installer depuis cette page installe l'espace pro : le manifeste s'ouvre sur pro.html -->
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TAH Pro">
+<link rel="icon" href="../icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<title>🎁 Un cadeau pour toi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Italiana&family=Allura&family=Quicksand:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="cadeau.css">
+</head>
+<body data-scene="cadeau">
+<main>
+
+<!-- 1. Le cadeau -->
+<section id="s-cadeau" class="scene">
+  <div class="script">pour toi</div>
+  <h1 tabindex="-1">Tahïs</h1>
+  <button id="boite" aria-label="Ouvrir le cadeau">
+    <svg viewBox="0 0 240 240" aria-hidden="true">
+      <ellipse cx="120" cy="222" rx="88" ry="9" fill="#000" opacity=".22"/>
+      <g class="bas">
+        <path d="M44 108h152v98a12 12 0 0 1-12 12H56a12 12 0 0 1-12-12z" fill="#d43d31"/>
+        <path d="M44 108h152v16H44z" fill="#8a1d1d" opacity=".45"/>
+        <path d="M107 108h26v110h-26z" fill="#e6c77a"/>
+      </g>
+      <g class="couvercle">
+        <rect x="34" y="78" width="172" height="36" rx="9" fill="#e0483b"/>
+        <path d="M107 78h26v36h-26z" fill="#f0d692"/>
+        <path d="M120 78C92 74 62 62 70 42c8-18 40 2 50 34z" fill="#e6c77a"/>
+        <path d="M120 78c28-4 58-16 50-36-8-18-40 2-50 34z" fill="#f0d692"/>
+        <g id="noeud" transform="translate(120 66)"></g>
+      </g>
+    </svg>
+  </button>
+  <p class="invite">Touche le cadeau pour l'ouvrir</p>
+  <a class="lien" id="reprendre" href="#appli" hidden>Reprendre où j'en étais</a>
+</section>
+
+<!-- 2. Le mini-jeu -->
+<section id="s-jeu" class="scene" hidden>
+  <div class="script">avant ta surprise</div>
+  <h1 tabindex="-1">Une petite pose ?</h1>
+  <p class="consigne">Quand la pince passe sur le point doré, touche l'écran pour poser le bouquet.</p>
+  <button id="table" aria-label="Poser le bouquet de cils">
+    <svg id="oeil" viewBox="0 0 360 330" aria-hidden="true"></svg>
+  </button>
+  <p id="avis" aria-live="polite"></p>
+  <div id="points" role="img" aria-label="0 bouquet posé sur 9"></div>
+  <button class="lien" id="passer">Passer le jeu</button>
+</section>
+
+<!-- 3. L'appli se dévoile -->
+<section id="s-appli" class="scene" hidden>
+  <div class="script" id="score">et voilà</div>
+  <h1 tabindex="-1">Ton appli est là</h1>
+  <p>Elle s'appelle TAH Pro, et elle a été faite rien que pour ton salon.</p>
+  <img class="ecran" src="apercu-appli.jpg" width="780" height="1600" alt="L'accueil de l'appli, avec les rendez-vous du jour et le chiffre d'affaires de la semaine">
+  <p class="doux">Les clientes et les prix de cette image sont des exemples.</p>
+  <ul class="atouts">
+    <li><b>Ton agenda</b>Tes clientes demandent un créneau en ligne, et toi tu acceptes ou tu refuses.</li>
+    <li><b>Tes encaissements</b>Les acomptes, ce qu'il reste à payer et ton chiffre d'affaires.</li>
+    <li><b>Tes fiches clientes</b>Le mapping, les longueurs, les courbures et tes notes à chaque pose.</li>
+  </ul>
+  <a class="btn large" href="#installer">La mettre sur mon téléphone</a>
+</section>
+
+<!-- 4. L'installer -->
+<section id="s-installer" class="scene" hidden>
+  <a class="lien retour" href="#appli">Retour</a>
+  <h1 tabindex="-1">Mets-la sur ton téléphone</h1>
+  <p>Reste sur cette page et suis les étapes. Ça prend une minute.</p>
+  <div class="onglets-tel" role="group" aria-label="Ton téléphone">
+    <button data-tel="iphone">iPhone</button><button data-tel="android">Android</button>
+  </div>
+  <ol class="etapes" data-pour="iphone">
+    <li><b>Vérifie que tu es dans Safari</b>Si la page s'est ouverte dans Instagram ou une autre appli, ouvre-la d'abord dans Safari.</li>
+    <li><b>Touche Partager</b>C'est le carré avec une flèche vers le haut. Si tu ne le vois pas, touche les trois points à côté de l'adresse.</li>
+    <li><b>Choisis « Sur l'écran d'accueil »</b>Descends un peu dans la liste pour le trouver.</li>
+    <li><b>Touche « Ajouter »</b>Si on te propose de l'ouvrir comme une app web, laisse l'option activée.</li>
+  </ol>
+  <ol class="etapes" data-pour="android" hidden>
+    <li><b>Vérifie que tu es dans Chrome</b>Si la page s'est ouverte dans Instagram ou une autre appli, ouvre-la d'abord dans Chrome.</li>
+    <li><b>Touche les trois points</b>Ils sont en haut à droite.</li>
+    <li><b>Choisis « Ajouter à l'écran d'accueil »</b>Puis touche « Installer » et confirme.</li>
+  </ol>
+  <p class="carte">L'icône <b>TAH Pro</b> apparaît avec tes autres applis. Elle te demandera un e-mail et un mot de passe : Elange te les donnera quand tu auras fait la suite.</p>
+  <a class="btn large" href="#comptes">C'est fait, la suite</a>
+</section>
+
+<!-- 5. Ses comptes -->
+<section id="s-comptes" class="scene" hidden>
+  <a class="lien retour" href="#installer">Retour</a>
+  <h1 tabindex="-1">Rends-la vraiment à toi</h1>
+  <p>Tes clientes et tes rendez-vous doivent être rangés sur un compte à ton nom. C'est gratuit et on ne te demande pas de carte bancaire. Utilise la même adresse e-mail partout.</p>
+  <p class="doux">Le premier site est en anglais, c'est normal. Coche chaque étape quand elle est faite, tu peux revenir plus tard.</p>
+  <ul class="coches">
+    <li><label><input type="checkbox" data-c="compte"><span><b>Crée ton compte Supabase</b>C'est là que tes données seront gardées. Mets ton e-mail et un mot de passe, puis clique sur le lien reçu par e-mail.</span></label>
+      <a class="btn clair petit" href="https://supabase.com/dashboard/sign-up" target="_blank" rel="noopener">Ouvrir Supabase</a></li>
+    <li><label><input type="checkbox" data-c="orga"><span><b>Crée ton organisation</b>Name : TAH Beauty Room. Plan : <i>Free</i>. Valide avec <i>Create organization</i>. Si on te propose ensuite de créer un projet, arrête-toi là : Elange t'envoie le tien.</span></label></li>
+    <li><label><input type="checkbox" data-c="invite"><span><b>Invite Elange</b>Dans ton organisation, ouvre <i>Team</i>, puis <i>Invite members</i>. Mets l'e-mail qu'Elange t'a donné et choisis le rôle <i>Developer</i>.</span></label>
+      <a class="btn clair petit" href="https://supabase.com/dashboard/organizations" target="_blank" rel="noopener">Ouvrir mon organisation</a></li>
+    <li><label><input type="checkbox" data-c="brevo"><span><b>Crée ton compte Brevo</b>Il envoie les confirmations et les rappels à tes clientes. Prends l'offre gratuite. Elange fera les réglages avec toi.</span></label>
+      <a class="btn clair petit" href="https://www.brevo.com/fr/" target="_blank" rel="noopener">Ouvrir Brevo</a></li>
+  </ul>
+  <div class="carte pile">
+    <h2>Préviens Elange</h2>
+    <label class="champ">L'e-mail que tu as utilisé<input id="email" type="email" autocomplete="email" inputmode="email"></label>
+    <p class="doux">Il reste sur ton téléphone et s'ajoute seulement à ton message. N'envoie jamais tes mots de passe.</p>
+    <div class="err" id="err" role="alert" hidden></div>
+    <button class="btn large" id="prevenir">Préparer mon message</button>
+  </div>
+  <div class="centre pile fin">
+    <p>Quand Elange t'aura donné tes accès, tout se passe ici.</p>
+    <a class="btn clair" href="../pro.html">Ouvrir mon appli</a>
+  </div>
+</section>
+
+</main>
+<div id="petales" aria-hidden="true"></div>
+<script src="cadeau.js"></script>
+</body>
+</html>
