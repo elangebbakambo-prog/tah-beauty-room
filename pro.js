@@ -575,6 +575,24 @@ function reduirePhoto(fichier) {
   });
 }
 
+// ---------- QR code vers la page de réservation (image PNG aux couleurs du salon) ----------
+const QR_CACHE = {};
+function imageQR(lien) {
+  if (QR_CACHE[lien]) return QR_CACHE[lien];
+  const qr = qrcode(0, "M"); qr.addData(lien); qr.make();
+  const n = qr.getModuleCount(), L = 1000, H = 1200, cote = 760, m = cote / (n + 8), x0 = (L - cote) / 2, y0 = 110;
+  const c = document.createElement("canvas"); c.width = L; c.height = H;
+  const g = c.getContext("2d");
+  g.fillStyle = "#ede3d3"; g.fillRect(0, 0, L, H);
+  g.fillStyle = "#ffffff"; g.beginPath(); if (g.roundRect) g.roundRect(x0, y0, cote, cote, 40); else g.rect(x0, y0, cote, cote); g.fill();
+  g.fillStyle = "#5a3522";
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) g.fillRect(Math.floor(x0 + (k + 4) * m), Math.floor(y0 + (r + 4) * m), Math.ceil(m), Math.ceil(m));
+  g.textAlign = "center";
+  g.font = '72px "Italiana", Georgia, serif'; g.fillText("TAH Beauty Room", L / 2, y0 + cote + 125);
+  g.fillStyle = "#d43d31"; g.font = '42px "Quicksand", Arial, sans-serif'; g.fillText("Scannez pour réserver", L / 2, y0 + cote + 200);
+  return (QR_CACHE[lien] = c.toDataURL("image/png"));
+}
+
 // ---------- Réglages ----------
 function ongletReglages() {
   const d = P.data, r = d.reglages, auj = new Date().toISOString();
@@ -590,6 +608,13 @@ function ongletReglages() {
       <p class="doux">À mettre dans ta bio Instagram.</p>
       <input readonly value="${esc(lien)}" aria-label="Lien de réservation">
       <div class="ligne"><button class="btn petit" data-a="copier-lien">Copier</button>${navigator.share ? `<button class="btn petit clair" data-a="partager-lien">Partager</button>` : ""}</div>
+    </div>
+
+    <div class="carte pile" style="align-items:center">
+      <span class="etiquette" style="align-self:flex-start">QR code de réservation</span>
+      <p class="doux" style="align-self:flex-start">La cliente le scanne avec l'appareil photo de son téléphone et arrive directement sur ta page de réservation. À imprimer ou à poster en story.</p>
+      <img class="qr" src="${imageQR(lien)}" alt="QR code vers la page de réservation" width="220" height="264" style="border-radius:14px">
+      <button class="btn petit" data-a="enregistrer-qr">Enregistrer l'image</button>
     </div>
 
     <details class="reglage" ${P.ouvert === "profil" ? "open" : ""} data-section="profil"><summary>Mon profil</summary>
@@ -876,6 +901,14 @@ document.addEventListener("click", async e => {
   else if (a === "copier-lien") {
     const lien = new URL("./", location.href).href;
     try { await navigator.clipboard.writeText(lien); toast("Lien copié"); } catch (err) { toast(lien); }
+  }
+  else if (a === "enregistrer-qr") {
+    const url = imageQR(new URL("./", location.href).href);
+    try {
+      const fichier = new File([await (await fetch(url)).blob()], "qr-tah-beauty-room.png", { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [fichier] })) { await navigator.share({ files: [fichier] }); return; }
+    } catch (err) { if (err && err.name === "AbortError") return; }
+    const l = document.createElement("a"); l.href = url; l.download = "qr-tah-beauty-room.png"; document.body.appendChild(l); l.click(); l.remove();
   }
   else if (a === "partager-lien") { try { await navigator.share({ title: "Réserver chez TAH Beauty Room", url: new URL("./", location.href).href }); } catch (err) {} }
 });

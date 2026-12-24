@@ -1,8 +1,8 @@
 // Service worker : l'espace pro s'ouvre même avec un réseau faible.
 // Fichiers de l'appli : réseau d'abord (toujours la dernière version), sinon la copie gardée sur le téléphone.
 // Les appels à Supabase (les données des clientes) ne sont JAMAIS gardés.
-const CACHE = "tah-v4";
-const FICHIERS = ["./", "index.html", "pro.html", "style.css", "config.js", "commun.js", "demo.js", "reservation.js", "pro.js", "manifest.webmanifest", "icon-192.png"];
+const CACHE = "tah-v5";
+const FICHIERS = ["./", "index.html", "pro.html", "style.css", "config.js", "commun.js", "demo.js", "reservation.js", "pro.js", "vendor/qrcode.js", "manifest.webmanifest", "icon-192.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting()));

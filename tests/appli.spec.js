@@ -312,3 +312,11 @@ test("Réglages : ajouter un avis puis le masquer", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("· 4 avis")).toBeVisible();
 });
+
+test("Réglages : le QR code mène à la page de réservation", async ({ page }) => {
+  await connexion(page);
+  await onglet(page, "Réglages");
+  const img = page.getByRole("img", { name: "QR code vers la page de réservation" });
+  await expect(img).toBeVisible();
+  expect(await img.evaluate(i => i.naturalWidth)).toBe(1000);
+});
