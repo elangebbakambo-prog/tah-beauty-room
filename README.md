@@ -58,6 +58,12 @@ Une minute après : page clientes sur `https://<compte>.github.io/tah-beauty-roo
 Ouvrir `…/pro.html`, se connecter, puis **Partager → Sur l'écran d'accueil** (iPhone) ou **⋮ → Installer l'appli** (Android).
 Dans **Réglages** : ses vraies prestations, horaires, texte de paiement de l'acompte (Wero, Lydia, IBAN), adresse et infos d'accès.
 
+## Sauvegarde
+
+L'offre gratuite de Supabase ne fait pas de sauvegarde automatique. Dans **Réglages → Sauvegarde**, le bouton « Sauvegarder mes données » crée un fichier `tah-sauvegarde-AAAA-MM-JJ.json` (clientes, rendez-vous, encaissements, prestations, horaires…). Sur iPhone, choisir « Enregistrer dans Fichiers » (idéalement iCloud Drive). Une fois par mois suffit ; l'accueil le rappelle après 30 jours.
+
+« Restaurer une sauvegarde » remet ce qui a été supprimé par erreur. Rien n'est effacé ni écrasé. Si tu colles une nouvelle version de `schema.sql`, la fonction `restaurer` est mise à jour avec.
+
 ## Comment ça marche
 
 - **Une réservation en ligne** crée la cliente (ou la retrouve par téléphone + prénom) et une **demande**. Le créneau est bloqué tout de suite. La pro l'accepte (→ « à venir ») ou la refuse (→ annulé, le créneau se libère).

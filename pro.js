@@ -354,6 +354,8 @@ function ongletAccueil() {
   <div class="pile">
     ${demandes.length ? `<div class="entre"><h3>${demandes.length} demande${demandes.length > 1 ? "s" : ""} à valider</h3></div>
       ${demandes.map(x => carteRdv(x, true)).join("")}` : ""}
+    ${!DEMO_MODE && d.clientes.length && (!derniereSauvegarde() || Date.now() - new Date(derniereSauvegarde()) > 30 * 864e5)
+      ? `<button class="carte entre" data-a="onglet" data-o="reglages" style="border:none;text-align:left"><span>Pense à sauvegarder tes données (Réglages → Sauvegarde).</span>${ICONES.suivant}</button>` : ""}
     <div class="entre"><h3>Aujourd'hui, ${duJour.length} rendez-vous</h3><button class="lien" data-a="onglet" data-o="agenda">Voir l'agenda</button></div>
     ${duJour.length ? duJour.map(x => carteRdv(x)).join("") : `<p class="doux">Pas de rendez-vous aujourd'hui.</p>`}
     <button class="carte vert entre" data-a="onglet" data-o="chiffres">
@@ -575,6 +577,39 @@ function reduirePhoto(fichier) {
   });
 }
 
+// ---------- Sauvegarde (fichier JSON gardé sur le téléphone) ----------
+const CLE_SAUVEGARDE = "tah-derniere-sauvegarde";
+const derniereSauvegarde = () => { try { return localStorage.getItem(CLE_SAUVEGARDE); } catch (e) { return null; } };
+const dateCourte = iso => new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
+async function partagerFichier(blob, nom) {
+  try {
+    const fichier = new File([blob], nom, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [fichier] })) { await navigator.share({ files: [fichier] }); return true; }
+  } catch (err) { if (err && err.name === "AbortError") return false; }
+  const url = URL.createObjectURL(blob), l = document.createElement("a");
+  l.href = url; l.download = nom; document.body.appendChild(l); l.click(); l.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
+}
+async function sauvegarder() {
+  const donnees = await API.toutCharger();
+  const contenu = { appli: "tah-beauty-room", version: 1, faite_le: new Date().toISOString(), donnees };
+  const nom = `tah-sauvegarde-${aujourdhui()}.json`;
+  if (await partagerFichier(new Blob([JSON.stringify(contenu)], { type: "application/json" }), nom)) {
+    try { localStorage.setItem(CLE_SAUVEGARDE, contenu.faite_le); } catch (e) {}
+    toast("Sauvegarde prête"); dessiner();
+  }
+}
+async function restaurerFichier(fichier) {
+  let contenu;
+  try { contenu = JSON.parse(await fichier.text()); } catch (e) { throw new Error("Ce fichier n'est pas une sauvegarde TAH."); }
+  if (!contenu || contenu.appli !== "tah-beauty-room" || !contenu.donnees) throw new Error("Ce fichier n'est pas une sauvegarde TAH.");
+  const bilan = (await API.restaurer(contenu.donnees)) || {};
+  const total = Object.values(bilan).reduce((a, b) => a + (+b || 0), 0);
+  await charger();
+  toast(total ? `${total} élément${total > 1 ? "s" : ""} remis en place` : "Rien ne manquait : tout est déjà là");
+}
+
 // ---------- QR code vers la page de réservation (image PNG aux couleurs du salon) ----------
 const QR_CACHE = {};
 function imageQR(lien) {
@@ -735,6 +770,15 @@ function ongletReglages() {
         <button class="btn petit" type="submit">Enregistrer</button>
       </form>
     </details>
+
+    <div class="carte pile">
+      <span class="etiquette">Sauvegarde</span>
+      <p class="doux">Garde une copie de tes clientes, rendez-vous et encaissements dans Fichiers (ou iCloud Drive). Fais-en une par mois. ${derniereSauvegarde() ? "Dernière sauvegarde : " + esc(dateCourte(derniereSauvegarde())) + "." : "Aucune sauvegarde pour l'instant."}</p>
+      <button class="btn petit" data-a="sauvegarder">Sauvegarder mes données</button>
+      <label class="lien" style="align-self:flex-start">Restaurer une sauvegarde
+        <input type="file" accept=".json,application/json" data-a="restaurer" hidden></label>
+      <p class="doux petit">La restauration remet ce qui a été supprimé par erreur. Elle n'efface rien et ne change pas ce qui existe déjà.</p>
+    </div>
 
     <div class="carte pile">
       <span class="etiquette">Compte</span>
@@ -902,13 +946,10 @@ document.addEventListener("click", async e => {
     const lien = new URL("./", location.href).href;
     try { await navigator.clipboard.writeText(lien); toast("Lien copié"); } catch (err) { toast(lien); }
   }
+  else if (a === "sauvegarder") { try { await sauvegarder(); } catch (err) { toast("Sauvegarde impossible : " + err.message); } }
   else if (a === "enregistrer-qr") {
     const url = imageQR(new URL("./", location.href).href);
-    try {
-      const fichier = new File([await (await fetch(url)).blob()], "qr-tah-beauty-room.png", { type: "image/png" });
-      if (navigator.canShare && navigator.canShare({ files: [fichier] })) { await navigator.share({ files: [fichier] }); return; }
-    } catch (err) { if (err && err.name === "AbortError") return; }
-    const l = document.createElement("a"); l.href = url; l.download = "qr-tah-beauty-room.png"; document.body.appendChild(l); l.click(); l.remove();
+    await partagerFichier(await (await fetch(url)).blob(), "qr-tah-beauty-room.png");
   }
   else if (a === "partager-lien") { try { await navigator.share({ title: "Réserver chez TAH Beauty Room", url: new URL("./", location.href).href }); } catch (err) {} }
 });
@@ -927,6 +968,9 @@ document.addEventListener("change", async e => {
     try { f.photo = await reduirePhoto(t.files[0]); majAvatarFormulaire(); } catch (err) { toast(err.message); }
   } else if (t.dataset.a === "photo-presta" && t.files && t.files[0]) {
     try { f.photo = await reduireImage(t.files[0], 640, 480); majPhotoPresta(); } catch (err) { toast(err.message); }
+  } else if (t.dataset.a === "restaurer" && t.files && t.files[0]) {
+    try { await restaurerFichier(t.files[0]); } catch (err) { toast("Restauration impossible : " + err.message); }
+    t.value = "";
   } else if (t.dataset.a === "zone") {
     P.mapEdit.zones = lireZones(t.form);
     t.form.querySelector("svg").outerHTML = dessinOeil(P.mapEdit.zones);

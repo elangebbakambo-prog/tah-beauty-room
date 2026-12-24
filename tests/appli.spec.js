@@ -320,3 +320,28 @@ test("Réglages : le QR code mène à la page de réservation", async ({ page })
   await expect(img).toBeVisible();
   expect(await img.evaluate(i => i.naturalWidth)).toBe(1000);
 });
+
+test("Réglages : sauvegarder, supprimer une cliente par erreur, puis la restaurer", async ({ page }) => {
+  await connexion(page);
+  await onglet(page, "Réglages");
+  const [telechargement] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Sauvegarder mes données" }).click()]);
+  expect(telechargement.suggestedFilename()).toMatch(/^tah-sauvegarde-\d{4}-\d\d-\d\d\.json$/);
+  const fichier = await telechargement.path();
+  const contenu = JSON.parse(require("fs").readFileSync(fichier, "utf8"));
+  expect(contenu.appli).toBe("tah-beauty-room");
+  expect(contenu.donnees.clientes.length).toBe(4);
+  await expect(page.getByText(/Dernière sauvegarde :/)).toBeVisible();
+
+  await onglet(page, "Clientes");
+  await page.locator("#liste-clientes button", { hasText: "Inès" }).click();
+  await page.getByRole("button", { name: "Supprimer la cliente" }).click();
+  await page.getByRole("button", { name: "Appuie encore pour supprimer" }).click();
+  await expect(page.locator("#liste-clientes button", { hasText: "Inès" })).toHaveCount(0);
+
+  await onglet(page, "Réglages");
+  await page.locator('input[data-a="restaurer"]').setInputFiles(fichier);
+  await expect(page.locator(".message")).toContainText("1 élément remis en place");
+  await onglet(page, "Clientes");
+  await page.locator("#liste-clientes button", { hasText: "Inès" }).click();
+  expect(await page.locator(".feuille .ligne-histo").count()).toBe(contenu.donnees.rdv.filter(r => r.cliente_id === "demo-c2").length);
+});

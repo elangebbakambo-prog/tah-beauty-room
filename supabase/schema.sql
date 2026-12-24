@@ -473,9 +473,45 @@ do $$ begin
   end if;
 end $$;
 
+-- 5. Restaurer une sauvegarde (bouton dans Réglages, réservé à la pro)
+-- Remet ce qui manque (clientes, RDV, prestations… supprimés par erreur) sans rien effacer
+-- ni écraser ce qui existe déjà. Les réglages actuels ne sont pas touchés.
+create or replace function restaurer(p_donnees jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  t text; n int; bilan jsonb := '{}'::jsonb;
+begin
+  if not est_pro() then raise exception 'Réservé à la pro' using errcode = '42501'; end if;
+  if jsonb_typeof(p_donnees) is distinct from 'object' then raise exception 'Fichier de sauvegarde illisible'; end if;
+  foreach t in array array['prestations', 'horaires', 'fermetures', 'ouvertures', 'fidelite', 'avis', 'clientes', 'rdv'] loop
+    if jsonb_typeof(p_donnees -> t) = 'array' then
+      execute format('insert into %I overriding system value select * from jsonb_populate_recordset(null::%I, $1) on conflict (id) do nothing', t, t)
+        using p_donnees -> t;
+      get diagnostics n = row_count;
+      bilan := bilan || jsonb_build_object(t, n);
+      if t not in ('clientes', 'rdv') then
+        execute format('select setval(pg_get_serial_sequence(%L, ''id''), greatest((select max(id) from %I), 1))', t, t);
+      end if;
+    end if;
+  end loop;
+  -- Recoller les liens coupés quand une cliente ou une prestation avait été supprimée
+  if jsonb_typeof(p_donnees -> 'rdv') = 'array' then
+    update rdv r set cliente_id = x.cliente_id from jsonb_populate_recordset(null::rdv, p_donnees -> 'rdv') x
+      where r.id = x.id and r.cliente_id is null and x.cliente_id in (select id from clientes);
+    update rdv r set prestation_id = x.prestation_id from jsonb_populate_recordset(null::rdv, p_donnees -> 'rdv') x
+      where r.id = x.id and r.prestation_id is null and x.prestation_id in (select id from prestations);
+  end if;
+  if jsonb_typeof(p_donnees -> 'clientes') = 'array' then
+    update clientes c set parrain_id = x.parrain_id from jsonb_populate_recordset(null::clientes, p_donnees -> 'clientes') x
+      where c.id = x.id and c.parrain_id is null and x.parrain_id in (select id from clientes);
+  end if;
+  return bilan;
+end $$;
+
 -- Les fonctions ne sont utilisables que par ceux qui en ont besoin
 revoke execute on function est_pro(), catalogue(), creneaux(bigint, date, date), envoi_actif(), envoyer_email(text, text, text),
-  demander_code(text), reserver(bigint, timestamptz, text, text, text, text, text), rdv_email_statut(), envoyer_rappels() from public;
+  demander_code(text), reserver(bigint, timestamptz, text, text, text, text, text), rdv_email_statut(), envoyer_rappels(), restaurer(jsonb) from public;
+grant execute on function restaurer(jsonb) to authenticated;
 grant execute on function est_pro() to authenticated;
 grant execute on function catalogue(), creneaux(bigint, date, date), demander_code(text),
   reserver(bigint, timestamptz, text, text, text, text, text) to anon, authenticated;

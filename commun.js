@@ -217,7 +217,8 @@ function apiSupabase() {
     },
     ajouter: async (table, ligne) => (await rest(table, { methode: "POST", corps: ligne, entetes: { Prefer: "return=representation" } }))[0],
     modifier: async (table, id, modif) => (await rest(`${table}?id=eq.${encodeURIComponent(id)}`, { methode: "PATCH", corps: modif, entetes: { Prefer: "return=representation" } }))[0],
-    supprimer: async (table, id) => { await rest(`${table}?id=eq.${encodeURIComponent(id)}`, { methode: "DELETE" }); }
+    supprimer: async (table, id) => { await rest(`${table}?id=eq.${encodeURIComponent(id)}`, { methode: "DELETE" }); },
+    restaurer: async donnees => (await appel("/rest/v1/rpc/restaurer", { methode: "POST", corps: { p_donnees: donnees }, jeton: await jeton() })).json
   };
 }
 
@@ -304,6 +305,26 @@ function apiDemo() {
       if (table === "clientes") { d.rdv.forEach(r => { if (r.cliente_id === id) r.cliente_id = null; }); d.clientes.forEach(c => { if (c.parrain_id === id) c.parrain_id = null; }); }
       if (table === "prestations") d.rdv.forEach(r => { if (String(r.prestation_id) === String(id)) r.prestation_id = null; });
       sauver();
+    },
+    async restaurer(donnees) {   // comme la base : remet ce qui manque, n'écrase rien
+      const d = charger(), bilan = {};
+      for (const t of ["prestations", "horaires", "fermetures", "ouvertures", "fidelite", "avis", "clientes", "rdv"]) {
+        if (!Array.isArray(donnees[t])) continue;
+        const ids = new Set(d[t].map(x => String(x.id))), manquants = donnees[t].filter(x => !ids.has(String(x.id)));
+        d[t].push(...copie(manquants)); bilan[t] = manquants.length;
+      }
+      // Recoller les liens coupés quand une cliente ou une prestation avait été supprimée
+      const existe = (t, id) => id != null && d[t].some(x => String(x.id) === String(id));
+      (donnees.rdv || []).forEach(x => {
+        const r = d.rdv.find(y => String(y.id) === String(x.id)); if (!r) return;
+        if (r.cliente_id == null && existe("clientes", x.cliente_id)) r.cliente_id = x.cliente_id;
+        if (r.prestation_id == null && existe("prestations", x.prestation_id)) r.prestation_id = x.prestation_id;
+      });
+      (donnees.clientes || []).forEach(x => {
+        const c = d.clientes.find(y => String(y.id) === String(x.id));
+        if (c && c.parrain_id == null && existe("clientes", x.parrain_id)) c.parrain_id = x.parrain_id;
+      });
+      sauver(); return bilan;
     },
     reinitialiser() { db = null; try { localStorage.removeItem(CLE); } catch (e) {} }
   };

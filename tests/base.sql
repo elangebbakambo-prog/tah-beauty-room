@@ -278,3 +278,49 @@ do $$ begin
 end $$;
 
 \echo 'Points 6 à 9 : toutes les vérifications sont passées ✅'
+
+-- ---------- Sauvegarde / restauration ----------
+-- Une sauvegarde faite maintenant, puis une cliente et son RDV supprimés par erreur
+create temp table sauvegarde as select jsonb_build_object(
+  'prestations', (select jsonb_agg(to_jsonb(x)) from prestations x),
+  'clientes', (select jsonb_agg(to_jsonb(x)) from clientes x),
+  'rdv', (select jsonb_agg(to_jsonb(x)) from rdv x),
+  'avis', (select jsonb_agg(to_jsonb(x)) from avis x)) as d;
+grant select on sauvegarde to anon, authenticated;
+create temp table avant as select (select count(*) from clientes) c, (select count(*) from rdv) r, (select count(*) from prestations) p;
+grant select on avant to authenticated;
+create temp table camille as select id from clientes where prenom = 'Camille';
+grant select on camille to authenticated;
+delete from rdv where id = (select id from rdv where cliente_id = (select id from camille) limit 1);
+delete from clientes where prenom = 'Camille';   -- ses autres RDV restent, sans cliente
+update prestations set prix = 99 where id = (select p from t);
+
+set role anon;
+do $$ begin
+  perform restaurer((select d from sauvegarde));
+  raise exception 'ÉCHEC : sans compte, on ne doit pas restaurer';
+exception when insufficient_privilege then null; end $$;
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin
+  perform restaurer((select d from sauvegarde));
+  raise exception 'ÉCHEC : un compte qui n''est pas la pro ne doit pas restaurer';
+exception when insufficient_privilege then null; end $$;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$
+declare b jsonb := restaurer((select d from sauvegarde));
+begin
+  if (select count(*) from clientes) <> (select c from avant) then raise exception 'ÉCHEC : la cliente supprimée doit revenir (%)', b; end if;
+  if (select count(*) from rdv) <> (select r from avant) then raise exception 'ÉCHEC : les RDV supprimés doivent revenir (%)', b; end if;
+  if (select count(*) from prestations) <> (select p from avant) then raise exception 'ÉCHEC : pas de doublon de prestation'; end if;
+  if (select prix from prestations where id = (select p from t)) <> 99 then raise exception 'ÉCHEC : la restauration ne doit pas écraser ce qui existe'; end if;
+  if exists (select 1 from rdv where cliente_id is null and id in (select (x->>'id')::uuid from jsonb_array_elements((select d from sauvegarde)->'rdv') x where x->>'cliente_id' is not null))
+    then raise exception 'ÉCHEC : les RDV doivent retrouver leur cliente'; end if;
+  if (b->>'clientes')::int <> 1 then raise exception 'ÉCHEC : bilan inattendu %', b; end if;
+end $$;
+-- Après une restauration, on peut encore ajouter une prestation (compteur remis à jour)
+insert into prestations (nom, prix, duree_min) values ('Après restauration', 10, 30);
+reset role;
+
+\echo 'Sauvegarde : toutes les vérifications sont passées ✅'
